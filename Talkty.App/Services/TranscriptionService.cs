@@ -252,6 +252,7 @@ public class TranscriptionService : ITranscriptionService
             // Transparently restore the model if it was unloaded while idle. Usually a no-op:
             // the reload was already kicked off at recording start and finished during speech.
             await EnsureModelLoadedAsync();
+            cancellationToken.ThrowIfCancellationRequested();
 
             if (_currentEngine == null)
             {
@@ -368,7 +369,6 @@ public class TranscriptionService : ITranscriptionService
                 if (_currentEngine?.IsModelLoaded != true) return;
                 if (_currentEngine.CurrentProfile is { } p && p.IsCloud()) return;
 
-                var before = GC.GetTotalMemory(forceFullCollection: false) / (1024 * 1024);
                 Log.Info($"Idle for {Constants.ModelIdleUnloadMinutes} min — unloading {_currentEngine.CurrentProfile} to free memory");
 
                 lock (_lock)
@@ -378,11 +378,9 @@ public class TranscriptionService : ITranscriptionService
                 }
                 _unloadedForIdle = true;
 
-                // The model buffers are native (whisper.cpp) and freed on Dispose; a collection
-                // here just tidies the managed wrappers and returns a truthful log number.
-                GC.Collect();
-                var after = GC.GetTotalMemory(forceFullCollection: false) / (1024 * 1024);
-                Log.Info($"Model unloaded (managed heap {before} → {after} MB; native model memory returned to OS). Reloads automatically on next recording.");
+                // Native buffers belong to the engine. A forced managed collection
+                // pauses unrelated work and cannot measure GPU memory release.
+                Log.Info("Model unloaded. Reloads automatically on next recording.");
             }
             finally
             {

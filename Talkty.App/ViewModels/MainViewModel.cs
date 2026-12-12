@@ -13,11 +13,13 @@ namespace Talkty.App.ViewModels;
 public partial class MainViewModel : ObservableObject, IDisposable
 {
     private bool _disposed;
+    private CancellationTokenSource? _playback;
+    private RecoverableRecording? _playingRecording;
+    private bool _startingRecording;
     private float _latestAudioLevel;
     private int _audioUpdatePending;
     private Task _historySaveTask = Task.CompletedTask;
     internal Task PendingHistorySave => _historySaveTask;
-    private bool _historySaveSucceeded;
     private readonly RecordingRecoveryStore _recoveryStore;
     public ObservableCollection<RecoverableRecording> RecoverableRecordings { get; } = [];
 
@@ -133,8 +135,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public event EventHandler<string>? LivePreview;
     public event EventHandler? RequestShowSettings;
     public event EventHandler<ToastEventArgs>? RequestShowToast;
-    public event EventHandler? RecordingStarted;
-    public event EventHandler? RecordingStopped;
+    // The global Escape registration follows cancellation eligibility, not the mic.
+    public event EventHandler? CancellationAvailable;
+    public event EventHandler? CancellationEnded;
+    private bool _canCancel;
+    private void SetCancellationAvailable(bool value)
+    {
+        if (_canCancel == value) return;
+        _canCancel = value;
+        (value ? CancellationAvailable : CancellationEnded)?.Invoke(this, EventArgs.Empty);
+    }
 
     public MainViewModel(
         ISettingsService settingsService,
@@ -239,6 +249,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _transcriptionService.SetIdleUnload(settings.UnloadModelWhenIdle);
 
             await LoadModelAsync(settings.ModelProfile, settings.UseGpu);
+            if (_disposed) return;
 
             // Check for updates in background (non-blocking)
             _ = CheckForUpdatesAsync();
@@ -280,6 +291,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 {
                     Text = entry.Text,
                     RawTranscription = entry.RawTranscription,
+                    OriginalRecognition = entry.OriginalRecognition,
                     Timestamp = entry.Timestamp,
                     Duration = TimeSpan.FromSeconds(entry.DurationSeconds)
                 });
@@ -292,7 +304,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void QueueHistorySave()
+    private Task<bool> QueueHistorySave()
     {
         // Snapshot on the UI thread, then persist in order. Enumerating History on a
         // worker could race with Clear/Delete, and older writes could resurrect entries.
@@ -300,14 +312,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 Text = h.Text,
                 RawTranscription = h.RawTranscription,
+                OriginalRecognition = h.OriginalRecognition,
                 Timestamp = h.Timestamp,
                 DurationSeconds = h.Duration.TotalSeconds
             }).ToList();
-        _historySaveTask = _historySaveTask.ContinueWith(_ =>
+        var saved = _historySaveTask.ContinueWith(_ =>
         {
-            try { _settingsService.SaveHistory(entries); _historySaveSucceeded = true; }
-            catch (Exception ex) { _historySaveSucceeded = false; Log.Error("Failed to save history to disk", ex); }
+            try { _settingsService.SaveHistory(entries); return true; }
+            catch (Exception ex) { Log.Error("Failed to save history to disk", ex); return false; }
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        _historySaveTask = saved;
+        return saved;
     }
 
     public async Task LoadModelAsync(ModelProfile profile, bool useGpu = false)
@@ -340,7 +355,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             var startTime = DateTime.Now;
-            IsModelLoaded = await _transcriptionService.LoadModelAsync(profile, modelPath, useGpu);
+            var loaded = await _transcriptionService.LoadModelAsync(profile, modelPath, useGpu);
+            if (_disposed) return;
+            IsModelLoaded = loaded;
             var elapsed = DateTime.Now - startTime;
 
             if (IsModelLoaded)
@@ -411,7 +428,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         StatusText = "Connecting to cloud...";
         try
         {
-            IsModelLoaded = await _transcriptionService.LoadModelAsync(profile, "", false);
+            var loaded = await _transcriptionService.LoadModelAsync(profile, "", false);
+            if (_disposed) return;
+            IsModelLoaded = loaded;
 
             if (IsModelLoaded)
             {
@@ -446,7 +465,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    public void ToggleListening()
+    public void ToggleListening() => _ = ToggleListeningAsync();
+
+    internal async Task ToggleListeningAsync()
     {
         // The command hotkey arms the NEXT recording. Consume that arming here so a
         // refused start (still transcribing, model loading, no model) cannot leak
@@ -456,7 +477,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         Log.Info($"ToggleListening called. IsListening: {IsListening}, IsTranscribing: {IsTranscribing}, IsModelLoaded: {IsModelLoaded}, IsModelLoading: {IsModelLoading}");
 
-        if (IsTranscribing)
+        if (_startingRecording || IsTranscribing)
         {
             Log.Debug("Ignoring - already transcribing");
             return;
@@ -486,14 +507,41 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (IsListening)
         {
             Log.Info("Stopping listening and starting transcription");
-            _ = StopListeningAndTranscribeAsync();
+            await StopListeningAndTranscribeAsync();
         }
         else
         {
             Log.Info(commandRequested ? "Starting listening (command mode)" : "Starting listening");
             _commandModeRecording = commandRequested;
-            _ = StartListeningAsync();
+            _startingRecording = true;
+            try { await StartListeningAsync(); }
+            finally { _startingRecording = false; }
         }
+    }
+
+    internal async Task HoldToTalkAsync(Func<bool> chordDown)
+    {
+        if (!_settingsService.Settings.HoldToTalkEnabled || _startingRecording || IsListening ||
+            IsTranscribing || IsModelLoading || !IsModelLoaded || _audioCaptureService.IsRecording) return;
+        await ToggleListeningAsync();
+        if (!IsListening || _transcriptionCts == null) return;
+        // A release belongs only to the take this press started. Esc, a toggle stop,
+        // or a new recording must never let a stale release publish another take.
+        var cycle = _transcriptionCts;
+        var token = cycle.Token;
+        try
+        {
+            while (IsListening && ReferenceEquals(cycle, _transcriptionCts) && !token.IsCancellationRequested)
+            {
+                if (!chordDown())
+                {
+                    await StopListeningAndTranscribeAsync();
+                    return;
+                }
+                await Task.Delay(20, token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     /// <summary>
@@ -525,12 +573,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void CancelRecording()
     {
-        if (!IsListening && !IsTranscribing)
+        if (!_canCancel || (!IsListening && !IsTranscribing))
         {
             Log.Debug("CancelRecording called but not active");
             return;
         }
 
+        SetCancellationAvailable(false);
         Log.Info(">>> CANCELLED (ESC) <<<");
 
         try
@@ -547,14 +596,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _promptFidelityService?.CancelPending();
 
             // Stop recording without getting audio (no-op if already stopped)
-            if (IsListening)
+            bool wasRecording = IsListening;
+            if (wasRecording)
             {
                 _audioCaptureService.StopRecording();
             }
             IsListening = false;
 
             // Restore volume if ducked
-            if (_settingsService.Settings.DuckVolumeWhileRecording && _volumeDuckingService != null)
+            if (wasRecording && _settingsService.Settings.DuckVolumeWhileRecording && _volumeDuckingService != null)
             {
                 Log.Debug("Restoring volume after cancel");
                 _ = _volumeDuckingService.RestoreAsync();
@@ -564,7 +614,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             // Hide overlay
             RequestHideOverlay?.Invoke(this, EventArgs.Empty);
-            RecordingStopped?.Invoke(this, EventArgs.Empty);
 
             // Reset status after short delay
             Task.Delay(Constants.StatusResetDelayMs).ContinueWith(_ =>
@@ -583,25 +632,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
             Log.Error("Failed to cancel recording", ex);
             IsListening = false;
             StatusText = "Ready";
-            RecordingStopped?.Invoke(this, EventArgs.Empty);
         }
     }
 
-    internal async Task StartListeningAsync()
+    internal Task StartListeningAsync()
     {
+        StopPlayback();
         _recordingCaptureDestination = _commandModeRecording ? null : _captureDestination;
         PromptMode = !_commandModeRecording && _settingsService.Settings.PromptingEnabled;
         bool volumeDucked = false;
         try
         {
-
-            // Duck system volume if enabled
-            if (_settingsService.Settings.DuckVolumeWhileRecording && _volumeDuckingService != null)
-            {
-                Log.Debug("Ducking volume before recording");
-                await _volumeDuckingService.DuckAsync();
-                volumeDucked = true;
-            }
 
             // Fresh cancellation source for this recording -> transcription cycle.
             // Disposed by the transcription path or CancelRecording.
@@ -613,6 +654,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             Log.Debug("Calling AudioCaptureService.StartRecording()");
             _audioCaptureService.StartRecording();
+            IsListening = true;
+            SetCancellationAvailable(true);
 
             // If the model was unloaded while idle, start reloading NOW so it overlaps with
             // the user speaking — by stop time it's usually ready and the reload costs no
@@ -621,11 +664,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             // Cloud models: open the connection and warm the audio encoder during speech too.
             _transcriptionService.PrewarmCloud();
 
-            IsListening = true;
             StatusText = "Listening...";
             Log.Info("Recording started - raising RequestShowOverlay");
             RequestShowOverlay?.Invoke(this, EventArgs.Empty);
-            RecordingStarted?.Invoke(this, EventArgs.Empty);
+            // Start the fade on this dispatcher, so an immediate Stop can cancel it.
+            if (_settingsService.Settings.DuckVolumeWhileRecording && _volumeDuckingService != null)
+            {
+                volumeDucked = true;
+                _ = _volumeDuckingService.DuckAsync();
+            }
             StartLivePreview();
             StartEarlyTranscription();
 
@@ -639,6 +686,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             Log.Error("Failed to start recording", ex);
+            SetCancellationAvailable(false);
+            _earlyTranscription?.Dispose();
+            _earlyTranscription = null;
+            StopLivePreview();
+            if (IsListening) _audioCaptureService.StopRecording();
+            IsListening = false;
+            RequestHideOverlay?.Invoke(this, EventArgs.Empty);
             StatusText = $"Recording error: {ex.Message}";
 
             // Restore volume if we ducked it before the error
@@ -648,6 +702,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 _ = _volumeDuckingService.RestoreAsync();
             }
         }
+        return Task.CompletedTask;
     }
 
     internal async Task StopListeningAndTranscribeAsync(RecoverableRecording? retry = null)
@@ -666,6 +721,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         RecoverableRecording? recovery = retry;
         try
         {
+            // Signal the device before focus, clipboard, volume and UI work. Wait for
+            // the outstanding audio callbacks below, without delaying the stop request.
+            var flush = retry == null
+                ? _audioCaptureService.StopRecordingAndFlushAsync(Constants.RecordingFlushTimeoutMs)
+                : Task.FromResult(true);
             // Capture the foreground window NOW (at stop time) — this is the app
             // the user is currently looking at and wants to paste into.
             if (retry == null) _autoPasteService.CaptureTargetWindow();
@@ -686,7 +746,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (retry == null) _autoPasteService.ClaimForegroundPrivilege();
 
             // Restore system volume if ducking is enabled (always try, service handles "not ducked" case)
-            if (_settingsService.Settings.DuckVolumeWhileRecording && _volumeDuckingService != null)
+            if (retry == null && _settingsService.Settings.DuckVolumeWhileRecording && _volumeDuckingService != null)
             {
                 Log.Debug("Restoring volume after recording");
                 _ = _volumeDuckingService.RestoreAsync(); // Fire-and-forget, don't block transcription
@@ -699,19 +759,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
             IsListening = false;
             IsTranscribing = true;
             StatusText = "Transcribing...";
-            RecordingStopped?.Invoke(this, EventArgs.Empty);
+            if (retry != null) SetCancellationAvailable(true);
 
             // Stop recording AND wait for NAudio's in-flight buffers to be delivered.
             // Without this flush, the last 200-400ms of speech is lost — exactly "the last
             // part of what I said" in the user's transcript.
             Log.Debug("Calling AudioCaptureService.StopRecordingAndFlushAsync()");
-            var flushed = retry != null || await _audioCaptureService.StopRecordingAndFlushAsync(Constants.RecordingFlushTimeoutMs);
+            var flushed = await flush;
             cancellationToken.ThrowIfCancellationRequested();
             if (!flushed)
                 ShowWarning("The microphone did not finish cleanly. The end of this recording may be missing.");
 
             Log.Debug("Getting recorded audio samples");
-            var audioSamples = retry?.Samples ?? _audioCaptureService.GetRecordedAudioAsFloat();
+            var audioSamples = retry == null ? _audioCaptureService.GetRecordedAudioAsFloat()
+                : await Task.Run(() => _recoveryStore.ReadSamples(retry), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (retry != null) PromptMode = retry.PromptMode;
             Log.Info($"Audio samples: {audioSamples.Length} ({audioSamples.Length / (float)Constants.SampleRate:F1}s at 16kHz)");
 
             if (audioSamples.Length == 0)
@@ -732,25 +795,29 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            // Trim leading/trailing silence — reduces audio Whisper must process (10-25% faster)
-            audioSamples = TrimSilence(audioSamples);
+            // Only recognition uses the trimmed view. Retain the original for retry.
+            var originalAudio = audioSamples;
+            if (retry == null) audioSamples = TrimSilence(audioSamples);
 
             if (recovery == null && _settingsService.Settings.ModelProfile.IsCloud())
             {
                 recovery = new RecoverableRecording
                 {
-                    Samples = audioSamples, PromptMode = PromptMode,
+                    Samples = originalAudio, PromptMode = PromptMode,
                     Language = _settingsService.Settings.AutoDetectLanguage ? "auto" : _settingsService.Settings.Language
                 };
                 // Keep an in-memory copy even if disk is full; do not send unprotected audio.
                 RecoverableRecordings.Insert(0, recovery);
             }
-            if (recovery != null)
+            if (recovery is { MemoryOnly: false, Samples.Length: > 0 })
             {
-                await Task.Run(() => _recoveryStore.Save(recovery));
+                StatusText = "Saving audio...";
+                await SaveRecoveryAsync(recovery);
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
+            StatusText = !_settingsService.Settings.ModelProfile.IsCloud() && !_transcriptionService.IsModelLoaded
+                ? "Loading model..." : "Transcribing...";
             Log.Info("Starting transcription...");
             var startTime = DateTime.Now;
             var language = recovery?.Language ?? (_settingsService.Settings.AutoDetectLanguage ? "auto" : _settingsService.Settings.Language);
@@ -774,7 +841,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             Action<string>? onFirstSegment = null;
             // Partial clipboard writes help manual paste only. In auto-paste/prompt mode
             // they overwrite the user's clipboard even when the operation is cancelled.
-            if (captureDestination == null && _settingsService.Settings.CopyToClipboard && !_settingsService.Settings.AutoPaste && !PromptMode)
+            CancellationToken recognitionToken = default;
+            if (!commandMode && captureDestination == null && _settingsService.Settings.CopyToClipboard && !_settingsService.Settings.AutoPaste && !PromptMode)
             {
                 onFirstSegment = (text) =>
                 {
@@ -787,7 +855,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                         // Apply post-processing to streamed segment too — same treatment as the
                         // full pass, so an early paste doesn't differ from the final text.
                         if (textReplacements is { Count: > 0 })
-                            text = TextPostProcessor.ApplyReplacements(text, textReplacements);
+                            text = TextPostProcessor.ApplyReplacements(text, textReplacements, _settingsService.Settings.ExactSpellingKeys);
                         text = TextPostProcessor.CleanupPunctuation(text);
 
                         if (string.IsNullOrWhiteSpace(text))
@@ -798,7 +866,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
                         Application.Current.Dispatcher.Invoke(() =>
                         {
-                            if (!cancellationToken.IsCancellationRequested)
+                            if (!recognitionToken.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                                 _clipboardService.SetText(text);
                         });
                         Log.Info($"First segment → clipboard ({text.Length} chars)");
@@ -810,10 +878,28 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 };
             }
 
-            var result = retry == null && early != null
-                ? await early.CompleteAsync(audioSamples, cancellationToken)
-                : null;
-            result ??= await _transcriptionService.TranscribeAsync(audioSamples, language, cancellationToken, onFirstSegment, vocabularyPrompt, vocabularyTerms);
+            var budget = _settingsService.Settings.ModelProfile.IsCloud()
+                ? TimeSpan.FromMilliseconds(2 * Constants.CloudTranscriptionTimeoutMs)
+                : ITranscriptionService.DefaultTimeout;
+            TranscriptionResult result;
+            try
+            {
+                result = await RecognitionRun.RunAsync(async token =>
+                {
+                    recognitionToken = token;
+                    var reused = retry == null && early != null
+                        ? await early.CompleteAsync(audioSamples, token)
+                        : null;
+                    token.ThrowIfCancellationRequested();
+                    return reused ?? await _transcriptionService.TranscribeAsync(audioSamples, language, token,
+                        onFirstSegment, vocabularyPrompt, vocabularyTerms);
+                }, budget, cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                Log.Error($"Recognition failed ({ex.GetType().Name})");
+                result = new TranscriptionResult { ErrorMessage = "The recognizer could not finish." };
+            }
             cancellationToken.ThrowIfCancellationRequested();
             var elapsed = DateTime.Now - startTime;
 
@@ -821,18 +907,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             if (result.Success && !string.IsNullOrWhiteSpace(result.Text))
             {
-                // Strip Whisper hallucinations (e.g., "Thank you for watching", "[MUSIC]")
+                var recognized = result.Text;
                 result.Text = TextPostProcessor.StripHallucinations(result.Text);
 
-                // Apply deterministic text replacements (cloud→Claude, etc.)
+                // Apply the user's spelling rules.
                 if (textReplacements is { Count: > 0 })
                 {
                     var original = result.Text;
-                    var corrected = TextPostProcessor.ApplyReplacements(original, textReplacements);
+                    var corrected = TextPostProcessor.ApplyReplacements(original, textReplacements, _settingsService.Settings.ExactSpellingKeys);
                     if (corrected != original)
                     {
                         result.Text = corrected;
-                        Log.Info($"Post-processing: \"{original}\" → \"{corrected}\"");
+                        Log.Info($"Spelling replacements applied ({original.Length} to {corrected.Length} chars)");
                     }
                 }
 
@@ -841,11 +927,29 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 if (string.IsNullOrWhiteSpace(result.Text))
                 {
                     StatusText = "No speech detected";
-                    ShowWarning("No speech was detected. Nothing was copied.");
+                    if (recovery == null)
+                    {
+                        recovery = KeepLocalRetry(originalAudio, language);
+                        recovery.Error = "No speech detected. Listen back or retry before closing Talkty.";
+                    }
+                    ShowWarning("No speech was detected. Check the recording in To retry.");
                     return;
                 }
 
-                Log.Info($"Transcribed text ({result.Text.Length} chars): \"{result.Text}\"");
+                Log.Info($"Transcribed text length: {result.Text.Length} chars");
+                var originalRecognition = recognized == result.Text || recognized + "." == result.Text
+                    ? null : recognized;
+                bool unusuallyShort = audioSamples.Length >= 15 * Constants.SampleRate && result.Text.Length <= 15;
+                if (unusuallyShort && retry == null && !commandMode)
+                {
+                    if (recovery == null)
+                    {
+                        recovery = KeepLocalRetry(originalAudio, language);
+                        recovery.Error = "Very little text. Check the recording in To retry before closing Talkty.";
+                        ShowWarning(recovery.Error);
+                    }
+                    else ShowWarning("Very little text for this recording. Check the transcription.");
+                }
 
                 // Command mode: this dictation is an instruction for the machine, not
                 // text for the cursor. It goes to the local daemon and stops here —
@@ -854,13 +958,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 // ordinary dictation, so a sentence is never lost to a stopped daemon.
                 if (commandMode)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    SetCancellationAvailable(false);
                     // His words go on the pill before the daemon has said
                     // anything, so the wait is visibly about his sentence.
                     ReportCommand(result.Text, CommandStage.Sending, "Sending…");
                     var dispatch = await DispatchCommandAsync(result.Text, cancellationToken, commandTarget);
                     if (dispatch.Outcome != VoiceCommandOutcome.NotReached)
                     {
-                        RecordCommandInHistory(result, recovery);
+                        await RecordHistoryAsync(result, recovery);
                         StatusText = dispatch.Message;
 
                         if (dispatch.IsWorking)
@@ -884,12 +990,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     // daemon is answered by starting one and asking again. The
                     // first attempt provably reached nothing, so asking again
                     // cannot act twice.
-                    Log.Info($"Command not delivered ({dispatch.Message}); starting the daemon and retrying once");
+                    Log.Info("Command not delivered. Starting the daemon and retrying once.");
                     ReportCommand(result.Text, CommandStage.Sending, "Starting the voice daemon…");
                     var second = await RetryCommandOnceAsync(result.Text, cancellationToken, commandTarget);
                     if (second is not null)
                     {
-                        RecordCommandInHistory(result, recovery);
+                        await RecordHistoryAsync(result, recovery);
                         StatusText = second.Message;
                         if (second.IsWorking)
                         {
@@ -901,7 +1007,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                         return;
                     }
 
-                    RecordCommandInHistory(result, recovery);
+                    await RecordHistoryAsync(result, recovery);
                     StatusText = dispatch.Message;
                     ReportCommand(result.Text, CommandStage.Failed,
                         "No voice daemon, so nothing ran. Your words are in History.");
@@ -985,7 +1091,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                StatusText = "Saved to history";
+                SetCancellationAvailable(false);
+                StatusText = "Saving to history...";
                 if (captureDestination != null)
                 {
                     StatusText = "Adding to ADE draft...";
@@ -1008,6 +1115,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         clipboardSuccess = _clipboardService.SetText(result.Text);
+                        if (clipboardSuccess) _autoPasteService.NoteClipboardWrite();
                         Log.Debug($"Clipboard copy result: {clipboardSuccess}");
                     });
 
@@ -1034,6 +1142,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                                 {
                                     cancellationToken.ThrowIfCancellationRequested();
                                     clipboardReadyForPaste = _clipboardService.SetText(textForClipboard);
+                                    if (clipboardReadyForPaste) _autoPasteService.NoteClipboardWrite();
                                     if (!clipboardReadyForPaste)
                                         throw new InvalidOperationException("Clipboard became unavailable before paste.");
                                 });
@@ -1053,6 +1162,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                             // instead of leaving the user staring at an unchanged window.
                             var reason = pasteOutcome switch
                             {
+                                PasteOutcome.ClipboardChanged =>
+                                    "The clipboard changed. Copy your transcription from History.",
                                 PasteOutcome.TargetElevated =>
                                     "That app runs as administrator, so Windows blocks auto-paste — press Ctrl+V to paste.",
                                 PasteOutcome.NoTarget =>
@@ -1093,35 +1204,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     }
                 }
 
-                // History update + disk persist — fire-and-forget, don't block status reset
-                Application.Current.Dispatcher.Invoke(() =>
-                {
-                    History.Insert(0, new TranscriptionHistoryItem
-                    {
-                        Text = result.Text,
-                        RawTranscription = rawTranscriptionForHistory,
-                        Timestamp = recovery?.Timestamp ?? result.Timestamp,
-                        Duration = result.Duration
-                    });
-
-                    if (History.Count > Constants.MaxHistoryEntries)
-                    {
-                        History.RemoveAt(History.Count - 1);
-                    }
-                    QueueHistorySave();
-                });
-                await PendingHistorySave;
-                if (recovery != null && _historySaveSucceeded)
-                {
-                    _recoveryStore.Delete(recovery.Id);
-                    RecoverableRecordings.Remove(recovery);
-                    recovery = null;
-                }
-                else if (recovery != null)
-                {
-                    recovery.Error = "Text could not be saved to history. Recording kept for retry.";
-                    ShowWarning(recovery.Error);
-                }
+                await RecordHistoryAsync(result, recovery, rawTranscriptionForHistory, originalRecognition,
+                    keepAudio: unusuallyShort && recovery is { MemoryOnly: true });
                 if (result.UsedFallback is { } fallback)
                     RequestShowToast?.Invoke(this, new ToastEventArgs
                     {
@@ -1139,11 +1223,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
                 else
                 {
-                    Log.Warning($"Transcription failed or empty. Error: {result.ErrorMessage}");
-                    if (recovery != null)
+                    Log.Warning($"Transcription failed or returned no text after {deliveryClock.ElapsedMilliseconds}ms");
+                    if (recovery == null)
+                    {
+                        recovery = KeepLocalRetry(originalAudio, language);
+                    }
+                    if (recovery.MemoryOnly)
+                    {
+                        recovery.Error = (result.ErrorMessage ?? "No speech detected.") + " Retry before closing Talkty.";
+                    }
+                    else
                     {
                         recovery.Error = result.ErrorMessage ?? "Transcription failed.";
-                        await Task.Run(() => _recoveryStore.Save(recovery));
+                        await SaveRecoveryAsync(recovery);
                     }
                     StatusText = result.ErrorMessage ?? "Transcription failed";
                     // The app usually lives hidden in the tray — StatusText alone is invisible
@@ -1151,7 +1243,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     RequestShowToast?.Invoke(this, new ToastEventArgs
                     {
                         Message = (result.ErrorMessage ?? "Transcription failed") +
-                            (recovery != null ? " Recording saved. Open Talkty to retry." : " Nothing was copied."),
+                            (recovery.MemoryOnly ? " Open Talkty’s To retry tab before closing the app." : " Recording saved. Open Talkty to retry."),
                         Type = ToastType.Warning,
                         DurationMs = 5000
                     });
@@ -1159,6 +1251,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             // Hide overlay AFTER auto-paste completes — hiding before paste causes focus loss
+            SetCancellationAvailable(false);
             IsTranscribing = false;
             RequestHideOverlay?.Invoke(this, EventArgs.Empty);
 
@@ -1166,7 +1259,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             await Task.Delay(100);
             if (!IsListening && !IsTranscribing)
             {
-                StatusText = RecoverableRecordings.Count > 0 ? "Recording saved. Retry in Talkty." : "Ready";
+                StatusText = RecoverableRecordings.Count > 0 ? "Recording available in To retry." : "Ready";
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1197,6 +1290,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             // Covers cancellation and every early return, including empty cleaned output.
             if (ReferenceEquals(_transcriptionCts, cycle))
             {
+                SetCancellationAvailable(false);
                 if (IsTranscribing)
                 {
                     IsTranscribing = false;
@@ -1254,7 +1348,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _earlyTranscription?.Dispose();
         _earlyTranscription = null;
         // Command previews already own this engine; preserve their separate behavior.
-        if (_commandModeRecording || !_settingsService.Settings.TranscribeDuringPauses) return;
+        if (_commandModeRecording || !_settingsService.Settings.TranscribeDuringPauses ||
+            !_transcriptionService.IsModelLoaded) return;
         var settings = _settingsService.Settings;
         var language = settings.AutoDetectLanguage ? "auto" : settings.Language;
         var vocabulary = VocabularyPromptBuilder.Build(settings);
@@ -1426,25 +1521,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return result.Outcome == VoiceCommandOutcome.NotReached ? null : result;
     }
 
-    /// <summary>
-    /// A command still belongs in history: it is a thing he said, and when a command
-    /// goes wrong the exact words are the first thing worth reading back.
-    /// </summary>
-    private void RecordCommandInHistory(TranscriptionResult result, RecoverableRecording? recovery)
-    {
-        Application.Current.Dispatcher.Invoke(() =>
-        {
-            History.Insert(0, new TranscriptionHistoryItem
-            {
-                Text = result.Text,
-                Timestamp = recovery?.Timestamp ?? result.Timestamp,
-                Duration = result.Duration
-            });
-            if (History.Count > Constants.MaxHistoryEntries) History.RemoveAt(History.Count - 1);
-            QueueHistorySave();
-        });
-    }
-
     private void StartFidelityCheck(string transcript, string rewrite)
     {
         var service = _promptFidelityService;
@@ -1534,13 +1610,100 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return cut.TrimEnd(' ', ',', ';', ':', '.', '-') + "…";
     }
 
+    internal bool RememberSpelling(TranscriptionHistoryItem item, string heard, string spelling)
+    {
+        heard = heard.Trim();
+        spelling = spelling.Trim();
+        if (heard.Length == 0 || spelling.Length == 0 || heard == spelling ||
+            heard.Contains("=>") || heard.Contains("->") || heard.IndexOfAny(['\r', '\n']) >= 0 ||
+            spelling.IndexOfAny(['\r', '\n']) >= 0) return false;
+        int index = History.IndexOf(item);
+        if (index < 0) return false;
+        var rule = new Dictionary<string, string> { [heard] = spelling };
+        string corrected = TextPostProcessor.ApplyReplacements(item.Transcription, rule, [heard]);
+        if (corrected == item.Transcription) return false;
+
+        var settings = _settingsService.Settings;
+        var oldRules = settings.TextReplacements;
+        var oldExact = settings.ExactSpellingKeys;
+        bool previouslyEnabled = settings.UseCustomVocabulary;
+        var rules = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in oldRules ?? new Dictionary<string, string>(DefaultVocabulary.DefaultReplacements))
+            rules[pair.Key] = pair.Value;
+        rules[heard] = spelling;
+        settings.TextReplacements = rules;
+        settings.ExactSpellingKeys = oldExact.Append(heard).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        settings.UseCustomVocabulary = true;
+        if (!_settingsService.TrySave())
+        {
+            settings.TextReplacements = oldRules;
+            settings.ExactSpellingKeys = oldExact;
+            settings.UseCustomVocabulary = previouslyEnabled;
+            return false;
+        }
+        History[index] = new TranscriptionHistoryItem
+        {
+            Text = item.IsPrompt ? item.Text : corrected,
+            RawTranscription = item.IsPrompt ? corrected : null,
+            OriginalRecognition = item.OriginalRecognition ?? item.Transcription,
+            Timestamp = item.Timestamp, Duration = item.Duration
+        };
+        QueueHistorySave();
+        return true;
+    }
+
+    internal void StopPlayback()
+    {
+        _playback?.Cancel();
+        if (_playingRecording != null) _playingRecording.IsPlaying = false;
+        _playingRecording = null;
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task PlayRecordingAsync(RecoverableRecording? recording)
+    {
+        var wasPlaying = ReferenceEquals(recording, _playingRecording);
+        StopPlayback();
+        if (wasPlaying || recording == null || _startingRecording || IsListening || IsTranscribing) return;
+        using var session = new CancellationTokenSource();
+        _playback = session;
+        _playingRecording = recording;
+        recording.IsPlaying = true;
+        try
+        {
+            var samples = await Task.Run(() => _recoveryStore.ReadSamples(recording), session.Token);
+            await new RecordingPlayback(samples).PlayAsync(session.Token);
+        }
+        catch (OperationCanceledException) when (session.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Log.Error("Recording playback failed", ex);
+            if (!session.IsCancellationRequested) ShowWarning("Could not play this recording. Check your sound output.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_playback, session))
+            {
+                _playback = null;
+                _playingRecording = null;
+                recording.IsPlaying = false;
+            }
+        }
+    }
+
     [RelayCommand]
     private async Task RetryRecordingAsync(RecoverableRecording? recording)
     {
-        if (recording == null || IsListening || IsTranscribing || IsModelLoading) return;
+        if (recording == null || _startingRecording || IsListening || IsTranscribing || IsModelLoading) return;
+        if (recording.MemoryOnly && (_settingsService.Settings.ModelProfile.IsCloud() ||
+            _transcriptionService.CurrentProfile?.IsCloud() == true))
+        {
+            ShowWarning("Choose a local model to retry this private recording.");
+            return;
+        }
         _transcriptionCts?.Dispose();
         _transcriptionCts = new CancellationTokenSource();
-        PromptMode = recording.PromptMode;
+        StopPlayback();
         await StopListeningAndTranscribeAsync(recording);
     }
 
@@ -1550,7 +1713,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (recording == null || IsListening || IsTranscribing) return;
         try
         {
-            _recoveryStore.Delete(recording.Id);
+            if (ReferenceEquals(recording, _playingRecording)) StopPlayback();
+            if (!recording.MemoryOnly) _recoveryStore.Delete(recording.Id);
             RecoverableRecordings.Remove(recording);
         }
         catch (Exception ex) { Log.Error("Could not discard recording", ex); ShowWarning("Could not remove the saved recording."); }
@@ -1626,11 +1790,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
+    public void CopyOriginal(TranscriptionHistoryItem? item)
+    {
+        if (item?.OriginalRecognition is { Length: > 0 } original)
+            CopyHistoryItem(new TranscriptionHistoryItem { Text = original });
+    }
+
+    [RelayCommand]
     public void CopyHistoryItem(TranscriptionHistoryItem? item)
     {
         if (item != null)
         {
-            Log.Debug($"Copying history item: {item.Preview}");
+            Log.Debug("Copying history item");
             var copied = _clipboardService.SetText(item.Text);
             StatusText = copied ? "Copied to clipboard" : "Could not copy";
             if (!copied) ShowWarning("Could not copy the text. It is still available in History.");
@@ -1648,7 +1819,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         if (item != null)
         {
-            Log.Debug($"Copying history transcription: {item.TranscriptionPreview}");
+            Log.Debug("Copying history transcription");
             var copied = _clipboardService.SetText(item.Transcription);
             StatusText = copied ? "Copied transcription" : "Could not copy";
             if (!copied) ShowWarning("Could not copy the text. It is still available in History.");
@@ -1716,11 +1887,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _volumeDuckingService.DuckLevel = settings.VolumeDuckLevel;
         }
         _settingsService.Settings.HotkeyKey = settings.HotkeyKey;
+        _settingsService.Settings.HoldToTalkEnabled = settings.HoldToTalkEnabled;
 
         // Save vocabulary settings
         _settingsService.Settings.UseCustomVocabulary = settings.UseCustomVocabulary;
         _settingsService.Settings.CustomVocabulary = settings.CustomVocabulary;
         _settingsService.Settings.TextReplacements = settings.TextReplacements;
+        _settingsService.Settings.ExactSpellingKeys = settings.ExactSpellingKeys.Where(key => settings.TextReplacements?.ContainsKey(key) == true).ToList();
 
         // Cloud API key (already encrypted by the settings dialog before it reaches here)
         _settingsService.Settings.OpenRouterApiKeyEncrypted = settings.OpenRouterApiKeyEncrypted;
@@ -1751,7 +1924,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         // vocabulary changes on the next recording, without changing the selected model.
         _transcriptionService.SetVocabularyPrompt(VocabularyPromptBuilder.Build(settings));
 
-        _settingsService.Save();
+        if (!_settingsService.TrySave())
+            ShowWarning("Settings applied for this session only. Could not save them to disk.");
         OnPropertyChanged(nameof(CaptureDestinationLabel));
         OnPropertyChanged(nameof(CaptureDestinationHint));
         OnPropertyChanged(nameof(RecognitionModeLabel));
@@ -1798,6 +1972,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (disposing)
         {
+            _disposed = true;
+            StopPlayback();
             Log.Info("MainViewModel disposing...");
 
             _earlyTranscription?.Dispose();
@@ -1839,6 +2015,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
 public class TranscriptionHistoryItem
 {
+    public string? OriginalRecognition { get; init; }
+    public bool HasOriginalRecognition => !string.IsNullOrEmpty(OriginalRecognition);
     private string? _displayText;
     private string? _displayTranscription;
 

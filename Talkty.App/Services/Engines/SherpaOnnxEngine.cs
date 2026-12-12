@@ -193,7 +193,7 @@ public class SherpaOnnxEngine : ITranscriptionEngine
 
                 // Get result
                 var text = stream.Result.Text;
-                Log.Debug($"SherpaOnnx result: \"{text}\"");
+                Log.Debug($"SherpaOnnx result length: {text.Length}");
 
                 return text?.Trim() ?? "";
             }, linkedCts.Token);

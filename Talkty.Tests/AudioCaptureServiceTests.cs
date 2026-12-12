@@ -10,6 +10,20 @@ namespace Talkty.Tests;
 public class AudioCaptureServiceTests
 {
     [Fact]
+    public void CapturePreservesEveryPcmValueAcrossBufferGrowth()
+    {
+        var recorder = new FakeRecorder();
+        using var service = new AudioCaptureService(_ => recorder);
+        service.StartRecording();
+        for (int value = short.MinValue; value <= short.MaxValue; value++)
+            recorder.Emit((short)value);
+        var samples = service.GetRecordedAudioAsFloat();
+        Assert.Equal(65536, samples.Length);
+        for (int i = 0; i < samples.Length; i++)
+            Assert.Equal((i + short.MinValue) / 32768f, samples[i]);
+    }
+
+    [Fact]
     public void PausePollingBenchmarkRecordsTheRealBufferAllocationDifference()
     {
         var recorder = new FakeRecorder(); using var service = new AudioCaptureService(_ => recorder);

@@ -53,12 +53,6 @@ public class VolumeDuckingService : IVolumeDuckingService
                 return;
             }
 
-            if (_isDucked)
-            {
-                Log.Debug("Already ducked, skipping");
-                return;
-            }
-
             // Cancel and dispose any ongoing fade CTS before creating a new one
             if (_fadeCts != null)
             {
@@ -79,10 +73,14 @@ public class VolumeDuckingService : IVolumeDuckingService
             try
             {
                 var volume = device.AudioEndpointVolume;
-                _originalVolume = volume.MasterVolumeLevelScalar;
-
-                // Mark that we've stored the original volume (important for interrupted fades)
-                lock (_lock) _hasStoredOriginalVolume = true;
+                var currentVolume = volume.MasterVolumeLevelScalar;
+                // Rapid restarts can interrupt the restore. Keep the original target,
+                // otherwise each take ratchets the system volume down a little more.
+                lock (_lock)
+                {
+                    if (!_hasStoredOriginalVolume) _originalVolume = currentVolume;
+                    _hasStoredOriginalVolume = true;
+                }
 
                 if (_originalVolume <= 0.01f)
                 {
@@ -94,7 +92,7 @@ public class VolumeDuckingService : IVolumeDuckingService
                 var targetVolume = _originalVolume * duckLevel;
                 Log.Info($"Ducking volume: {_originalVolume:P0} -> {targetVolume:P0} (duck level: {duckLevel:P0})");
 
-                await FadeVolumeAsync(volume, _originalVolume, targetVolume, ct);
+                await FadeVolumeAsync(volume, currentVolume, targetVolume, ct);
 
                 lock (_lock) _isDucked = true;
                 Log.Debug("Volume ducked successfully");

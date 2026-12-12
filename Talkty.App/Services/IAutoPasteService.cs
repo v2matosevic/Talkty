@@ -1,13 +1,11 @@
 namespace Talkty.App.Services;
 
 /// <summary>
-/// Result of an auto-paste attempt. Anything other than <see cref="Pasted"/> means the
-/// text is still on the clipboard for a manual Ctrl+V — the caller should tell the user
-/// instead of failing silently.
+/// Result of an auto-paste attempt. A changed clipboard requires copying from History.
 /// </summary>
 public enum PasteOutcome
 {
-    /// <summary>Ctrl+V was delivered to the target window.</summary>
+    /// <summary>Windows accepted the Ctrl+V input sequence.</summary>
     Pasted,
 
     /// <summary>The captured target window no longer exists.</summary>
@@ -22,6 +20,9 @@ public enum PasteOutcome
     /// did not arrive.
     /// </summary>
     TargetElevated,
+
+    /// <summary>Another clipboard owner replaced the transcription before paste.</summary>
+    ClipboardChanged,
 
     /// <summary>An unexpected error occurred while pasting.</summary>
     Failed,
@@ -49,6 +50,9 @@ public interface IAutoPasteService
     /// last received user input — calling this later from a thread pool thread fails.
     /// </summary>
     void ClaimForegroundPrivilege();
+
+    /// <summary>Snapshot the clipboard revision immediately after writing the result.</summary>
+    void NoteClipboardWrite() { }
 
     /// <summary>
     /// Restores focus to the previously captured window and sends Ctrl+V.

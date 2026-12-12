@@ -35,7 +35,7 @@ public class AppSettings
 
     /// <summary>
     /// Whether to use GPU acceleration for transcription.
-    /// When true, uses CUDA/DirectML. When false, uses CPU.
+    /// When true, prefers CUDA or Vulkan. When false, uses CPU.
     /// </summary>
     public bool UseGpu { get; set; } = false;
 
@@ -73,6 +73,7 @@ public class AppSettings
     /// Key = misheard text (case-insensitive), Value = correct replacement.
     /// Applied deterministically after transcription for 100% reliability.
     /// </summary>
+    public List<string> ExactSpellingKeys { get; set; } = [];
     public Dictionary<string, string>? TextReplacements { get; set; }
 
     /// <summary>
@@ -109,6 +110,8 @@ public class AppSettings
     /// never reorder <see cref="Models.PromptPlanning"/>.
     /// </summary>
     public PromptPlanning PromptPlanning { get; set; } = PromptPlanning.Off;
+
+    public bool HoldToTalkEnabled { get; set; }
 
     // Hotkey settings
     public HotkeyModifiers HotkeyModifier { get; set; } = HotkeyModifiers.Alt;

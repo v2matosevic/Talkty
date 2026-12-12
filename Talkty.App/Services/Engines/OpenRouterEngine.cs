@@ -265,12 +265,12 @@ public class OpenRouterEngine : ITranscriptionEngine
                     var delay = retryAfter?.Delta ?? (retryAfter?.Date - DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(1);
                     // A long provider cooldown is better handled by the independent fallback.
                     if (delay > TimeSpan.FromSeconds(5))
-                        return Fail(DescribeHttpError(status, body), startTime, true);
+                        return Fail(DescribeHttpError(status), startTime, true);
                     await Task.Delay(delay > TimeSpan.Zero ? delay : TimeSpan.FromSeconds(1), linkedCts.Token);
                     continue;
                 }
 
-                return Fail(DescribeHttpError(status, body), startTime, transient);
+                return Fail(DescribeHttpError(status), startTime, transient);
             }
 
             var text = ExtractText(body);
@@ -396,20 +396,19 @@ public class OpenRouterEngine : ITranscriptionEngine
                 }
                 return textEl.GetString();
             }
-            Log.Warning($"Response had no 'text' field: {Truncate(body, 500)}");
+            Log.Warning("Response had no text field");
             return null;
         }
         catch (JsonException ex)
         {
-            Log.Error($"Failed to parse OpenRouter response: {ex.Message}. Body: {Truncate(body, 500)}");
+            Log.Error($"Invalid OpenRouter JSON at byte {ex.BytePositionInLine}");
             return null;
         }
     }
 
-    private static string DescribeHttpError(System.Net.HttpStatusCode status, string body)
+    private static string DescribeHttpError(System.Net.HttpStatusCode status)
     {
-        var detail = Truncate(body, 300);
-        Log.Error($"OpenRouter HTTP {(int)status} {status}: {detail}");
+        Log.Error($"OpenRouter HTTP {(int)status} {status}");
         return status switch
         {
             System.Net.HttpStatusCode.Unauthorized => "Invalid OpenRouter API key.",
@@ -427,9 +426,6 @@ public class OpenRouterEngine : ITranscriptionEngine
         Timestamp = startTime ?? DateTime.Now,
         Duration = startTime.HasValue ? DateTime.Now - startTime.Value : TimeSpan.Zero
     };
-
-    private static string Truncate(string s, int max) =>
-        s.Length <= max ? s : s[..max] + "…";
 
     /// <summary>
     /// Native Opus for MAI, MP3 for other providers or when Opus cannot initialize, then WAV.

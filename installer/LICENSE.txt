@@ -33,8 +33,12 @@ With transcription during pauses enabled, a selected cloud model can receive
 audio before you press Stop. One additional early request may be billed even
 if you cancel or continue speaking. Local models still keep audio on this PC.
 
-Settings, transcript history and diagnostic logs are stored on this PC. Logs
-can contain dictated text. The OpenRouter key is encrypted with Windows DPAPI.
+Settings, transcript history and diagnostic logs are stored on this PC.
+History may include original wording before cleanup. Routine recognition logs
+record timings and text lengths. Older logs can contain dictated text and
+remain in place after upgrade. The OpenRouter key is encrypted with Windows DPAPI.
+One failed or unusually short local take can be kept for retry in memory
+until replaced, discarded, retried successfully or the app closes.
 At Stop, cloud recordings are saved encrypted for retry and removed after
 successful history saving or when you choose Discard. Early in-flight audio
 is not a persistent recovery copy. Model downloads and update checks use the

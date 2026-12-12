@@ -42,13 +42,14 @@ a structured prompt. But none of that is required. At its core it is a fast, pri
 
 - **Runs on your device.** Local Whisper transcription with optional GPU
   acceleration. New local recordings stay in memory on your machine.
-- **Press, speak, paste.** A global hotkey (default `Alt+Q`) starts and stops
-  recording from any app. Text goes straight to the clipboard.
+- **Press, speak, paste.** Use `Alt+Q` to start and stop recording. You can also
+  enable **Hold Ctrl+Alt+Space to dictate** in Settings. Release to transcribe.
+  Escape cancels recording or recognition before delivery begins.
 - **Type at the cursor.** Turn on auto-paste and the text inserts itself where you
   were typing. Works in editors, terminals, browsers, and chat apps.
-- **GPU when you have one.** Vulkan acceleration works out of the box on NVIDIA, AMD
-  and Intel GPUs, with CPU fallback. NVIDIA users can install the optional CUDA pack
-  from Settings for maximum speed — it's a separate download so the installer stays small.
+- **Local acceleration.** The installer includes CPU and Vulkan runtimes. NVIDIA
+  users can add CUDA from Settings. Disable GPU acceleration to select CPU if
+  the chosen GPU runtime cannot load.
 - **Less waiting after a pause.** Talkty can recognize the full take while you pause,
   then reuse it only if the final audio matches exactly. CUDA uses faster attention.
   These preserve the selected model and full-recording context; timing depends on
@@ -56,22 +57,26 @@ a structured prompt. But none of that is required. At its core it is a fast, pri
 - **Coding vocabulary built in.** A two-layer system biases Whisper toward developer
   terms and fixes the ones it still gets wrong (for example "cube cuddle" becomes
   `kubectl`, "post gres" becomes `PostgreSQL`). Fully editable in Settings.
-- **Clean output.** Re-joins sentences split by a pause, strips Whisper
-  hallucinations like `[MUSIC]` and "Thanks for watching", and normalizes punctuation.
+- **Review changes.** Cleanup protects common commands, paths and URLs. If it
+  changes the wording, **Copy original** in History retrieves the recognition
+  result before final cleanup. **Correct spelling** teaches Talkty a replacement
+  for future dictations.
 - **Quiet in the tray.** Lives in the system tray, shows a small floating pill while
   recording, and ducks background audio so the mic hears you clearly.
 - **Searchable history.** Find completed text or the original spoken transcription.
   The main window shows the selected model and where the next take will go.
   [See the window](docs/evidence/performance-ui-20261003/main.png).
-- **Light on your PC.** Low resource use while idle, and the speech model's memory
-  (up to several GB for the large models) is freed after 15 minutes of inactivity —
-  it reloads automatically while you speak, so you never notice.
+- **Idle memory management.** Local models can unload after 15 minutes of
+  inactivity. Reloading starts when you begin recording. Short recordings
+  may still have to wait for the model.
 - **Cloud transcription** *(opt-in)*. Route a take through OpenRouter models
   (GPT-4o Transcribe, MAI-Transcribe 2, Whisper Large V3, Qwen3 ASR, and more) when you want extra
   accuracy. Local stays the default.
-- **Recover failed cloud recordings.** Failed takes stay encrypted on your PC with
-  Retry and Discard controls, even after restarting Talkty. Pick an automatic backup
-  model in Settings to handle temporary cloud failures.
+- **Recover a recording.** In **To retry**, listen back, retry or discard.
+  The most recent failed or unusually short local result can keep one recording
+  in memory until you quit or replace it. Retry it with a local model. Failed
+  cloud recordings stay encrypted on this PC across restarts. A retry never
+  auto-pastes or sends a voice command.
 - **Prompting mode** *(opt-in)*. Enable it in Settings > Cloud & Prompting, and your
   dictation is expanded into a structured prompt for a coding AI agent before it hits
   the clipboard.
@@ -167,7 +172,7 @@ Local transcription is fully private:
 
 - Audio never leaves your device.
 - No internet connection is required for local models.
-- New local recordings are held in memory; transcripts can be stored in local history and logs.
+- Local audio stays in memory. History can include the original wording before cleanup.
 - No telemetry, no analytics, no account.
 
 If you turn on Cloud transcription or Prompting, the relevant audio or text is sent
@@ -180,7 +185,9 @@ the transcript is saved to history or when you choose Discard. Failed takes surv
 restarts; switching to a local model does not delete them. Turn cloud features off
 to keep new transcription requests offline.
 
-History and diagnostic logs stay on your PC; logs may contain dictated text.
+History and diagnostic logs stay on your PC. Routine logs now record timings
+and character counts. Earlier versions logged dictated text. Upgrading or clearing
+History leaves those old logs in place.
 Model downloads and update checks use the network. Optional command mode passes
 transcript and window information to the configured local service, which controls
 any further actions or network access.
@@ -195,7 +202,7 @@ Open Settings from the gear icon or by right-clicking the tray icon.
 |---------|--------------|
 | Model | Which Whisper model to use, local or cloud |
 | Microphone | Audio input device, with a built-in test |
-| Hotkey | Global shortcut (default `Alt+Q`) |
+| Hotkey | Toggle with `Alt+Q` by default, optionally hold `Ctrl+Alt+Space` |
 | Language | Force a language or auto-detect |
 | GPU | Use CUDA or Vulkan acceleration when available |
 | Auto-paste | Insert the text at the cursor after transcription |

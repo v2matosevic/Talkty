@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 
 namespace Talkty.App.Services;
 
@@ -22,8 +23,14 @@ public static class Log
         LogDirectory, $"talkty_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
 
     private static readonly object WriteLock = new();
-    private static StreamWriter? _writer;
-    private static bool _initialized;
+    private static readonly Channel<string> Lines = Channel.CreateBounded<string>(
+        new BoundedChannelOptions(1024)
+        {
+            SingleReader = true,
+            FullMode = BoundedChannelFullMode.DropOldest
+        });
+    private static Task? _drain;
+    private static volatile bool _initialized;
 
     /// <summary>
     /// Minimum level written to the log. Debug builds log everything; release builds default
@@ -42,16 +49,9 @@ public static class Log
     {
         if (_initialized) return;
 
-        try
+        lock (WriteLock)
         {
-            Directory.CreateDirectory(LogDirectory);
-
-            // One persistent writer for the app lifetime — the previous per-line
-            // File.AppendAllText opened and closed the file on every log call.
-            // AutoFlush keeps each line durable so a hard crash (e.g. a native
-            // whisper.cpp fault with no managed crash log) still leaves a full tail.
-            _writer = new StreamWriter(LogFile, append: false) { AutoFlush = true };
-            _initialized = true;
+            if (_initialized) return;
 
             // Header WITHOUT GPU info — GetGpuInfo spawns nvidia-smi and can block up to 5s,
             // and Initialize runs on the UI thread before the first window. Logged async below.
@@ -75,34 +75,41 @@ public static class Log
 
                 """;
 
-            lock (WriteLock)
-            {
-                _writer.Write(header);
-            }
+            _drain = Task.Run(() => DrainAsync(header));
+            _initialized = true;
             Info("Logging initialized with enhanced diagnostics");
 
             // GPU detection off the startup path — it shells out to nvidia-smi.
             _ = Task.Run(() => Info($"--- GPU DETECTION ---\n{GetGpuInfo()}"));
         }
+    }
+
+    // No disk access or backpressure on a hotkey, audio callback or UI thread.
+    // Crash reports are written separately, even if the bounded queue overflows.
+    private static async Task DrainAsync(string header)
+    {
+        try
+        {
+            Directory.CreateDirectory(LogDirectory);
+            using var writer = new StreamWriter(LogFile, append: true);
+            writer.Write(header);
+            while (await Lines.Reader.WaitToReadAsync().ConfigureAwait(false))
+            {
+                while (Lines.Reader.TryRead(out var line)) writer.WriteLine(line);
+                await writer.FlushAsync().ConfigureAwait(false);
+            }
+        }
         catch
         {
-            // Logging must never take the app down; if the file can't be opened we run silent.
+            Lines.Writer.TryComplete();
         }
     }
 
     /// <summary>Flushes and closes the log file. Call once at app exit.</summary>
     public static void Shutdown()
     {
-        lock (WriteLock)
-        {
-            try
-            {
-                _writer?.Dispose();
-            }
-            catch { /* nothing useful to do */ }
-            _writer = null;
-            _initialized = false;
-        }
+        Lines.Writer.TryComplete();
+        _drain?.Wait(TimeSpan.FromMilliseconds(500));
     }
 
     /// <summary>
@@ -312,18 +319,7 @@ public static class Log
 
         var logLine = $"[{timestamp}] [{levelStr}] [{location}] {message}";
 
-        // File output only — this is a windowed app (WinExe), there is no console to write to.
-        try
-        {
-            lock (WriteLock)
-            {
-                _writer?.WriteLine(logLine);
-            }
-        }
-        catch
-        {
-            // Ignore file write errors
-        }
+        Lines.Writer.TryWrite(logLine);
     }
 
     public static string GetLogFilePath() => LogFile;

@@ -411,7 +411,7 @@
                                               SelectedItem="{Binding SelectedLanguage}"
                                               MinWidth="130"/>
                                 </Grid>
-                                <TextBlock Text="Select 'auto' for automatic detection, or choose a specific language for better accuracy."
+                                <TextBlock Text="Available languages depend on your model. Auto Detect turns off English spelling hints for local models."
                                            FontSize="10"
                                            Foreground="{StaticResource Zinc500Brush}"
                                            TextWrapping="Wrap"
@@ -865,6 +865,10 @@
                                         </TextBlock>
                                     </Border>
                                 </Grid>
+
+                                <CheckBox Content="Hold Ctrl+Alt+Space to dictate" IsChecked="{Binding HoldToTalkEnabled}" Margin="0,12,0,0"/>
+                                <TextBlock Text="Release to transcribe. The toggle shortcut also works." TextWrapping="Wrap" FontSize="11"
+                                           Foreground="{StaticResource Zinc400Brush}" Margin="0,4,0,0"/>
 
                                 <TextBlock Text="Click the box above and press your desired key combination (requires at least one modifier: Ctrl, Alt, Shift, or Win)"
                                            FontSize="10"

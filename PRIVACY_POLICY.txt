@@ -1,7 +1,7 @@
 Talkty Privacy Policy
 =====================
 
-Last updated: 3 October 2026
+Last updated: 12 December 2026
 
 Version2 operates Talkty. This document describes the data used by the Windows
 application and distinguishes local dictation from optional connected features.
@@ -19,7 +19,13 @@ during recording and processed by the selected local model. Local dictation does
 not send audio or transcript text to a model provider. Model downloads and update
 checks use the internet; the core local recognition path works offline.
 
-Completed text is kept in local transcription history. Depending on your output
+If local recognition fails or returns very little text, Talkty can keep the
+most recent such recording in memory for replay and retry. A successful retry
+with a normal result, Discard, replacement by another such take or closing
+Talkty clears that retry entry. Selecting a cloud model does not upload it.
+
+Completed text is kept in local transcription history. History can also include
+the recognizer's original wording before cleanup or a correction. Depending on your output
 settings, Talkty copies it to the Windows clipboard, pastes it into the selected
 application, or keeps it in history only. Those applications and the Windows
 clipboard have their own handling of the text after delivery.
@@ -66,8 +72,10 @@ Windows current-user encryption until a verified retry or discard.
 -------------------------------
 
 Settings, history, diagnostic logs, models and recovery files are under
-%APPDATA%\Talkty\. Diagnostic logs can contain dictated text and window/application
-information. History and logs are ordinary local files, not encrypted recordings.
+%APPDATA%\Talkty\. Routine recognition logs record timings and text lengths.
+Logs can include application details and error information. Earlier versions
+also logged dictated text. Upgrading leaves existing logs in place.
+History and logs are ordinary local files, not encrypted recordings.
 OpenRouter credentials and uncertain recovery/capture payloads use Windows DPAPI
 encryption tied to the current user.
 

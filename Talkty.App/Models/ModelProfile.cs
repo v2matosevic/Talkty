@@ -250,7 +250,7 @@ public static class ModelProfileExtensions
     public static bool SupportsLanguage(this ModelProfile profile, string languageCode)
     {
         var supported = profile.GetSupportedLanguages();
-        return supported.Contains(languageCode) || supported.Contains("auto");
+        return supported.Contains(languageCode, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>

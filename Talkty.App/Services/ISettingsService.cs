@@ -8,6 +8,7 @@ public interface ISettingsService
     bool IsFirstRun { get; }
     void Load();
     void Save();
+    bool TrySave() { Save(); return true; }
     string GetModelsDirectory();
     string GetModelPath(ModelProfile profile);
     bool ModelExists(ModelProfile profile);

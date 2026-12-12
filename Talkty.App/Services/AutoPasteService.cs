@@ -22,6 +22,9 @@ public class AutoPasteService : IAutoPasteService
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
 
@@ -159,6 +162,10 @@ public class AutoPasteService : IAutoPasteService
     // Access via Volatile.Read/Write so the CLR memory model guarantees visibility — atomic
     // IntPtr access on x64 is incidental, not guaranteed by the spec.
     private IntPtr _targetWindowHandle = IntPtr.Zero;
+    private IntPtr _targetFocus;
+    private uint _clipboardRevision;
+    public void NoteClipboardWrite() => Volatile.Write(ref _clipboardRevision, GetClipboardSequenceNumber());
+    private bool ClipboardChanged => Volatile.Read(ref _clipboardRevision) != GetClipboardSequenceNumber();
     private CapturedWindowInfo? _capturedWindow;
     public CapturedWindowInfo? CapturedWindow => Volatile.Read(ref _capturedWindow);
 
@@ -171,6 +178,7 @@ public class AutoPasteService : IAutoPasteService
     {
         var handle = GetForegroundWindow();
         Volatile.Write(ref _targetWindowHandle, handle);
+        Volatile.Write(ref _targetFocus, FocusedControl(handle));
         Volatile.Write(ref _capturedWindow, null);
         try
         {
@@ -188,9 +196,14 @@ public class AutoPasteService : IAutoPasteService
             // Null is explicit uncertainty, never a stale prior capture.
         }
 
-        // Log full diagnostics about the target window for debugging paste issues
-        var targetInfo = GetWindowDiagnostics(handle);
-        Log.Info($"Target captured — {targetInfo}");
+        Log.Info("Paste target captured");
+    }
+
+    private static IntPtr FocusedControl(IntPtr window)
+    {
+        var thread = GetWindowThreadProcessId(window, out _);
+        var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        return thread != 0 && GetGUIThreadInfo(thread, ref info) ? info.hwndFocus : IntPtr.Zero;
     }
 
     /// <inheritdoc />
@@ -205,6 +218,7 @@ public class AutoPasteService : IAutoPasteService
     {
         // Snapshot the handle once — we're on thread pool, UI thread could reassign mid-flight.
         var target = Volatile.Read(ref _targetWindowHandle);
+        var focus = Volatile.Read(ref _targetFocus);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -216,11 +230,6 @@ public class AutoPasteService : IAutoPasteService
                 Log.Warning("Target window handle is invalid — text is on clipboard");
                 return PasteOutcome.NoTarget;
             }
-
-            // Log who currently has foreground (before we do anything)
-            var currentFg = GetForegroundWindow();
-            var currentFgInfo = GetWindowDiagnostics(currentFg);
-            Log.Debug($"Current foreground before paste: {currentFgInfo}");
 
             WaitForModifierKeysRelease(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
@@ -268,8 +277,13 @@ public class AutoPasteService : IAutoPasteService
 
             // Refresh only after a focus switch. A failed refresh must abort rather
             // than paste stale clipboard content. Recheck cancellation just before input.
-            if (!CommitPaste(SendCtrlV, targetIsForeground ? null : ensureClipboardText, cancellationToken))
-                return PasteOutcome.Failed;
+            bool StillFocused() => GetForegroundWindow() == target &&
+                (focus == IntPtr.Zero || FocusedControl(target) == focus);
+            if (!StillFocused()) return PasteOutcome.FocusRestoreFailed;
+            if (ClipboardChanged) return PasteOutcome.ClipboardChanged;
+            if (!CommitPaste(() => StillFocused() && !ClipboardChanged && SendCtrlV(),
+                    targetIsForeground ? null : ensureClipboardText, cancellationToken))
+                return ClipboardChanged ? PasteOutcome.ClipboardChanged : PasteOutcome.Failed;
 
             sw.Stop();
             Log.Info($"=== AUTO-PASTE END === Total: {sw.ElapsedMilliseconds}ms, class: \"{windowClass}\", process: \"{processName}\"");

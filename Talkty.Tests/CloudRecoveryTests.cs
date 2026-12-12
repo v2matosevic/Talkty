@@ -188,7 +188,14 @@ public class CloudRecoveryTests
         {
             store.Save(recording);
             var reloaded = Assert.Single(new RecordingRecoveryStore(directory).Load());
-            Assert.Equal(recording.Samples, reloaded.Samples);
+            Assert.Empty(reloaded.Samples);
+            Assert.Empty(recording.Samples);
+            Assert.Equal(2, reloaded.SampleCount);
+            Assert.Equal(new[] { 0.25f, -0.5f }, store.ReadSamples(reloaded));
+            reloaded.Error = "Try again later.";
+            store.Save(reloaded);
+            Assert.Equal("Try again later.", Assert.Single(store.Load()).Error);
+            Assert.Equal(new[] { 0.25f, -0.5f }, store.ReadSamples(reloaded));
             Assert.Equal("de", reloaded.Language);
             Assert.True(reloaded.PromptMode);
             Assert.DoesNotContain("Private recording", System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(Directory.GetFiles(directory).Single())));
@@ -196,6 +203,45 @@ public class CloudRecoveryTests
             Assert.Empty(store.Load());
         }
         finally { Directory.Delete(directory, true); }
+    }
+
+    [Fact]
+    public void PlaybackDeliversExactSamplesToTheWindowsOutputBuffer()
+    {
+        var playback = new RecordingPlayback([0.25f, -0.5f, 0.75f]);
+        var buffer = new NAudio.Wave.WaveBuffer(new byte[4 * sizeof(float)]);
+        Assert.Equal(2, playback.Read(buffer.FloatBuffer, 1, 2));
+        Assert.Equal(new[] { 0f, 0.25f, -0.5f, 0f }, System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(buffer.ByteBuffer.AsSpan()).ToArray());
+        Assert.Equal(1, playback.Read(buffer.FloatBuffer, 0, 4));
+        Assert.Equal(0.75f, buffer.FloatBuffer[0]);
+        Assert.Equal(0, playback.Read(buffer.FloatBuffer, 0, 4));
+    }
+
+    [Fact]
+    public void EarlierEncryptedTakeLoadsWhenOpenedAndSurvivesFailedRetry()
+    {
+        var directory = Directory.CreateTempSubdirectory("TalktyLegacy-");
+        try
+        {
+            var id = Guid.NewGuid();
+            var plain = JsonSerializer.SerializeToUtf8Bytes(new { Id = id, Timestamp = DateTime.Now,
+                Samples = new[] { -0.5f, 0.75f }, Language = "hr", PromptMode = true, Error = "Provider busy" });
+            File.WriteAllBytes(Path.Combine(directory.FullName, $"{id:N}.recording"),
+                System.Security.Cryptography.ProtectedData.Protect(plain, null, System.Security.Cryptography.DataProtectionScope.CurrentUser));
+            var store = new RecordingRecoveryStore(directory.FullName);
+            var take = Assert.Single(store.Load());
+            Assert.Empty(take.Samples);
+            Assert.Equal(new[] { -0.5f, 0.75f }, store.ReadSamples(take));
+            Assert.Equal("hr", take.Language);
+            Assert.True(take.PromptMode);
+            take.Error = "New error";
+            store.Save(take);
+            var updated = Assert.Single(store.Load());
+            Assert.Equal("New error", updated.Error);
+            Assert.Equal("hr", updated.Language);
+            Assert.Equal(new[] { -0.5f, 0.75f }, store.ReadSamples(updated));
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> run) : HttpMessageHandler
@@ -233,6 +279,9 @@ public partial class TranscriptionFlowTests
         var host = new System.Windows.Window { Content = surface, DataContext = context.ViewModel };
         surface.DataContext = context.ViewModel;
         Layout(surface, width, height);
+        var retryTab = Assert.IsType<System.Windows.Controls.RadioButton>(surface.FindName("RetryTab"));
+        Assert.True(retryTab.ActualWidth > 0);
+        retryTab.IsChecked = true;
         await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Layout(surface, width, height);
         var retry = Assert.Single(Descendants<System.Windows.Controls.Button>(surface), b => Equals(b.Content, "Retry"));

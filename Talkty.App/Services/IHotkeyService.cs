@@ -10,6 +10,8 @@ public interface IHotkeyService : IDisposable
 
     /// <summary>The second hotkey: record as usual, but treat it as a command.</summary>
     event EventHandler? CommandHotkeyPressed;
+    event EventHandler? HoldHotkeyPressed;
+    bool ConfigureHoldHotkey(nint handle, bool enabled);
     bool Register(nint windowHandle, uint modifiers, uint key);
     bool Register(nint windowHandle, HotkeyModifiers modifiers, Key key);
     void Unregister();

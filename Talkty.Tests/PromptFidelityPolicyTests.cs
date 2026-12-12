@@ -168,14 +168,14 @@ public class PromptFidelityPolicyTests
         Assert.All(questions.Take(Clauses.Count), q => Assert.Equal(JevQuestionKind.Choice, q.Kind));
 
         var clauseQuestion = questions[0];
-        Assert.Equal(new[] { "preserved", "omitted", "contradicted", "unclear" }, clauseQuestion.Criteria.Keys);
+        Assert.Equal(new[] { "preserved", "omitted", "contradicted", "unclear" }, clauseQuestion.Criteria!.Keys);
 
         var added = questions.Single(q => q.Id == PromptFidelityService.AddedQuestionId);
         Assert.Equal(JevQuestionKind.Noul, added.Kind);
 
         var attention = questions.Single(q => q.Id == PromptFidelityService.AttentionQuestionId);
-        Assert.Contains(PromptFidelityService.NoneOption, attention.Criteria.Keys);
-        Assert.All(Clauses, c => Assert.Contains(c.Id, attention.Criteria.Keys));
+        Assert.Contains(PromptFidelityService.NoneOption, attention.Criteria!.Keys);
+        Assert.All(Clauses, c => Assert.Contains(c.Id, attention.Criteria!.Keys));
     }
 
     [Fact]

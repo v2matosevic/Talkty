@@ -311,7 +311,8 @@ public partial class TranscriptionFlowTests(UiThread ui) : IClassFixture<UiThrea
         /// <summary>What the pill was told to show about a spoken command.</summary>
         public List<CommandProgressEventArgs> Pill { get; } = [];
 
-        public Context(Action<AppSettings>? configure = null, Version2.Capture.CaptureClient? captureClient = null)
+        public Context(Action<AppSettings>? configure = null, Version2.Capture.CaptureClient? captureClient = null,
+            IVolumeDuckingService? volume = null)
         {
             configure?.Invoke(Settings.Settings);
             Launcher = new VoiceDaemonLauncher(
@@ -320,7 +321,7 @@ public partial class TranscriptionFlowTests(UiThread ui) : IClassFixture<UiThrea
             Classifier = new PromptClassifier(Decisions);
             Classifier.SetApiKey("test-key");
             ViewModel = new MainViewModel(Settings, Audio, Engine, Clipboard,
-                new FakeUpdate(), autoPasteService: Paste, promptRefinementService: Refiner, recoveryStore: Recovery,
+                new FakeUpdate(), volumeDuckingService: volume, autoPasteService: Paste, promptRefinementService: Refiner, recoveryStore: Recovery,
                 promptFidelityService: Fidelity, voiceCommandService: Voice,
                 promptClassifier: Classifier, daemonLauncher: Launcher, captureClient: captureClient);
             ViewModel.RequestShowToast += (_, e) => Warnings.Add(e.Message);

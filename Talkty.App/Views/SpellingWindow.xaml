@@ -1,0 +1,21 @@
+<Window x:Class="Talkty.App.Views.SpellingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Correct spelling" Width="460" SizeToContent="Height" WindowStartupLocation="CenterOwner"
+        Background="{StaticResource Zinc950Brush}" Foreground="{StaticResource Zinc200Brush}" ResizeMode="NoResize">
+    <StackPanel Margin="22">
+        <TextBlock Text="Select the word or phrase Talkty misheard" Foreground="{StaticResource Zinc200Brush}"/>
+        <TextBox x:Name="Transcript" IsReadOnly="True" TextWrapping="Wrap" Height="90" VerticalScrollBarVisibility="Auto"
+                 AutomationProperties.Name="Original dictation" SelectionChanged="Transcript_SelectionChanged" Margin="0,6,0,14"/>
+        <Label Target="{Binding ElementName=Heard}" Content="_Heard as" Foreground="{StaticResource Zinc300Brush}"/>
+        <TextBox x:Name="Heard" TextChanged="Fields_Changed" MaxLength="200"/>
+        <Label Target="{Binding ElementName=Spelling}" Content="_Use this spelling" Foreground="{StaticResource Zinc300Brush}" Margin="0,8,0,0"/>
+        <TextBox x:Name="Spelling" TextChanged="Fields_Changed" MaxLength="400"/>
+        <TextBlock x:Name="Hint" TextWrapping="Wrap" Foreground="{StaticResource Zinc400Brush}" Margin="0,12,0,16"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Cancel" IsCancel="True" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+            <Button x:Name="SaveRule" Content="Always use this spelling" IsDefault="True" IsEnabled="False"
+                    Click="Save_Click" Style="{StaticResource PrimaryButton}"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

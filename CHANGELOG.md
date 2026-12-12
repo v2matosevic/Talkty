@@ -6,6 +6,20 @@ User-facing changes, newest first. Dates are when the work landed.
 
 No additional changes.
 
+## [1.6.1] - 2026-12-12
+
+This Windows release includes the changes from the local 1.6.0 build.
+
+- Start microphone capture before lowering system volume. Signal Stop before focus, volume and clipboard work. Escape stays active through recognition and prompt refinement.
+- Enable hold-to-talk with `Ctrl+Alt+Space`, alongside the existing toggle shortcut. Listen to a saved recording before retrying or discarding it.
+- Keep one failed or suspiciously short local take in memory for retry. A late decoder result cannot paste over the next recording. Cloud commands now retire recovery audio after a successful history write.
+- Protect common paths and terminal commands during cleanup. Copy the original wording from History or save a spelling correction for future use.
+- Match language choices to the selected model and respect intentionally empty vocabulary and replacement lists.
+- Recheck focus and clipboard changes before paste. Ignore tray activation during exit. Avoid starting pause recognition during a cold load and forcing a garbage collection during idle unload.
+- Move routine log writes off the UI thread, remove transcript and provider-body previews, and measure microphone and recovery delays. Previously written logs remain on disk.
+
+See the [Windows release record](docs/RELEASE-1.6.1.md) for verification and remaining limitations.
+
 ## [1.5.0] - 2026-10-03
 
 - Recording pause checks no longer allocate a copied audio tail on every poll. Obsolete early recognition is cancelled when speech resumes, while full-recording context, selected models and exact final-audio reuse remain intact.

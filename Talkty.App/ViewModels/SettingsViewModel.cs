@@ -165,6 +165,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     private string _modelsPath = "";
 
     [ObservableProperty]
+    private bool _holdToTalkEnabled;
+
+    [ObservableProperty]
     private string _hotkeyText = "Alt + Q";
 
     [ObservableProperty]
@@ -265,7 +268,10 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     public event EventHandler<AppSettings>? SettingsSaved;
     public event EventHandler? CloseRequested;
 
-    public IReadOnlyList<LanguageOption> AvailableLanguages { get; } =
+    public IReadOnlyList<LanguageOption> AvailableLanguages =>
+        Languages.Where(language => SelectedProfile.SupportsLanguage(language.Code)).ToList();
+
+    private static readonly LanguageOption[] Languages =
     [
         new("auto", "Auto Detect"),
         new("en", "English"),
@@ -359,6 +365,10 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedProfileChanged(ModelProfile value)
     {
+        var current = SelectedLanguage?.Code;
+        OnPropertyChanged(nameof(AvailableLanguages));
+        SelectedLanguage = AvailableLanguages.FirstOrDefault(language => language.Code == current)
+            ?? AvailableLanguages.First();
         // When profile changes, check if model needs download
         RefreshModelStatus();
         OnPropertyChanged(nameof(IsSelectedModelDownloaded));
@@ -436,7 +446,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         OverlayNearTextCursor = settings.OverlayNearTextCursor;
 
         // Find matching language option by code, default to "auto"
-        SelectedLanguage = AvailableLanguages.FirstOrDefault(l => l.Code == settings.Language)
+        SelectedLanguage = AvailableLanguages.FirstOrDefault(l => l.Code == (settings.AutoDetectLanguage ? "auto" : settings.Language))
                           ?? AvailableLanguages.First();
 
         AutoDetectLanguage = settings.AutoDetectLanguage;
@@ -445,6 +455,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         UnloadModelWhenIdle = settings.UnloadModelWhenIdle;
         VolumeDuckPercent = (int)(settings.VolumeDuckLevel * 100);
         ModelsPath = _settingsService.GetModelsDirectory();
+        HoldToTalkEnabled = settings.HoldToTalkEnabled;
         HotkeyModifier = settings.HotkeyModifier;
         HotkeyKey = settings.HotkeyKey;
         UpdateHotkeyText();
@@ -454,7 +465,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
 
         // Load vocabulary settings
         UseCustomVocabulary = settings.UseCustomVocabulary;
-        if (settings.CustomVocabulary is { Count: > 0 })
+        if (settings.CustomVocabulary != null)
         {
             CustomVocabularyText = string.Join(", ", settings.CustomVocabulary);
         }
@@ -464,7 +475,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         }
 
         TextReplacementsText = FormatReplacements(
-            settings.TextReplacements is { Count: > 0 }
+            settings.TextReplacements != null
                 ? settings.TextReplacements
                 : DefaultVocabulary.DefaultReplacements);
     }
@@ -707,7 +718,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         var languageCode = SelectedLanguage?.Code ?? "auto";
 
         // Parse vocabulary text back to list
-        List<string>? vocabularyList = null;
+        List<string> vocabularyList = [];
         if (!string.IsNullOrWhiteSpace(CustomVocabularyText))
         {
             vocabularyList = CustomVocabularyText
@@ -736,9 +747,11 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             ModelsPath = ModelsPath,
             HotkeyModifier = HotkeyModifier,
             HotkeyKey = HotkeyKey,
+            HoldToTalkEnabled = HoldToTalkEnabled,
             UseCustomVocabulary = UseCustomVocabulary,
             CustomVocabulary = vocabularyList,
             TextReplacements = ParseReplacements(TextReplacementsText),
+            ExactSpellingKeys = [.. _settingsService.Settings.ExactSpellingKeys],
             // Encrypt the cloud API key before it leaves the dialog (DPAPI, CurrentUser).
             OpenRouterApiKeyEncrypted = ApiKeyProtector.Protect(
                 string.IsNullOrWhiteSpace(OpenRouterApiKey) ? null : OpenRouterApiKey.Trim()),

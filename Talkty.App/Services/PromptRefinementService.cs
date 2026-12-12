@@ -315,7 +315,7 @@ public class PromptRefinementService : IPromptRefinementService
 
             if (!response.IsSuccessStatusCode)
             {
-                Log.Warning($"Refinement '{model}' HTTP {(int)response.StatusCode}: {Truncate(body, 200)}");
+                Log.Warning($"Refinement '{model}' HTTP {(int)response.StatusCode}");
                 // 401/402 are key-level, not model-level — abort the chain with a user message.
                 var fatal = (int)response.StatusCode switch
                 {
@@ -398,7 +398,7 @@ public class PromptRefinementService : IPromptRefinementService
                 if (msg.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String)
                     return (content.GetString(), finishReason);
             }
-            Log.Warning($"Refinement response had no choices[0].message.content: {Truncate(body, 200)}");
+            Log.Warning("Refinement response had no choices[0].message.content");
             return (null, null);
         }
         catch (JsonException ex)
@@ -408,5 +408,4 @@ public class PromptRefinementService : IPromptRefinementService
         }
     }
 
-    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "…";
 }

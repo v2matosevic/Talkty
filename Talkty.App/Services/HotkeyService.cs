@@ -10,6 +10,8 @@ public class HotkeyService : IHotkeyService
     private const int HOTKEY_ID = 9000;
     private const int CANCEL_HOTKEY_ID = 9001;
     private const int COMMAND_HOTKEY_ID = 9002;
+    private const int HOLD_HOTKEY_ID = 9003;
+    private bool _holdRegistered;
     private const int WM_HOTKEY = 0x0312;
 
     public const uint MOD_ALT = 0x0001;
@@ -37,6 +39,19 @@ public class HotkeyService : IHotkeyService
     public event EventHandler? HotkeyPressed;
     public event EventHandler? CancelHotkeyPressed;
     public event EventHandler? CommandHotkeyPressed;
+    public event EventHandler? HoldHotkeyPressed;
+
+    public bool ConfigureHoldHotkey(nint handle, bool enabled)
+    {
+        if (_holdRegistered) UnregisterHotKey(_windowHandle, HOLD_HOTKEY_ID);
+        _holdRegistered = enabled && RegisterHotKey(handle, HOLD_HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x20);
+        return !enabled || _holdRegistered;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int virtualKey);
+    internal static bool IsHoldChordDown() => GetAsyncKeyState(0x20) < 0 &&
+        GetAsyncKeyState(0x11) < 0 && GetAsyncKeyState(0x12) < 0;
 
     public bool Register(nint windowHandle, uint modifiers, uint key)
     {
@@ -108,6 +123,7 @@ public class HotkeyService : IHotkeyService
             _isRegistered = false;
         }
 
+        ConfigureHoldHotkey(_windowHandle, false);
         UnregisterCommandHotkey();
 
         if (_hookAdded)
@@ -206,6 +222,11 @@ public class HotkeyService : IHotkeyService
             if (hotkeyId == HOTKEY_ID)
             {
                 HotkeyPressed?.Invoke(this, EventArgs.Empty);
+                handled = true;
+            }
+            else if (hotkeyId == HOLD_HOTKEY_ID && _holdRegistered)
+            {
+                HoldHotkeyPressed?.Invoke(this, EventArgs.Empty);
                 handled = true;
             }
             else if (hotkeyId == CANCEL_HOTKEY_ID)

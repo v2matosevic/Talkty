@@ -53,14 +53,14 @@ public class SettingsService : ISettingsService
                 Settings.ModelsPath = DefaultModelsPath;
             }
 
-            // Populate default vocabulary on first run or if empty
-            if (Settings.CustomVocabulary == null || Settings.CustomVocabulary.Count == 0)
+            // An empty collection means the user deliberately removed the defaults.
+            if (Settings.CustomVocabulary == null)
             {
                 Settings.CustomVocabulary = new List<string>(DefaultVocabulary.CodingTerms);
             }
 
-            // Populate default text replacements on first run or if empty
-            if (Settings.TextReplacements == null || Settings.TextReplacements.Count == 0)
+            // Seed absent settings only.
+            if (Settings.TextReplacements == null)
             {
                 Settings.TextReplacements = new Dictionary<string, string>(DefaultVocabulary.DefaultReplacements);
             }
@@ -82,7 +82,9 @@ public class SettingsService : ISettingsService
         }
     }
 
-    public void Save()
+    public void Save() => TrySave();
+
+    public bool TrySave()
     {
         Log.Debug("Saving settings...");
 
@@ -96,6 +98,7 @@ public class SettingsService : ISettingsService
             File.WriteAllText(tempPath, json);
             File.Move(tempPath, SettingsFilePath, overwrite: true);
             Log.Info($"Settings saved to {SettingsFilePath}");
+            return true;
         }
         catch (IOException ex)
         {
@@ -105,6 +108,7 @@ public class SettingsService : ISettingsService
         {
             Log.Error($"Unexpected error saving settings: {ex.Message}", ex);
         }
+        return false;
     }
 
     public List<TranscriptionHistoryEntry> LoadHistory()
@@ -203,6 +207,7 @@ public class SettingsService : ISettingsService
 
 public class TranscriptionHistoryEntry
 {
+    public string? OriginalRecognition { get; set; }
     public string Text { get; set; } = "";
     // Original spoken transcription when the entry is a generated prompt; null otherwise. Nullable +
     // optional so older history.json files (without this field) still deserialize cleanly.

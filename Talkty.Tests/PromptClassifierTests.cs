@@ -86,13 +86,13 @@ public class PromptClassifierTests
     }
 
     [Fact]
-    public void TheClassifierUsesTheInPathDeadlineNotThePostDeliveryOne()
+    public async Task TheClassifierUsesTheInPathDeadlineNotThePostDeliveryOne()
     {
         var client = new StubClient();
         var classifier = new PromptClassifier(client);
         classifier.SetApiKey("k");
 
-        classifier.ClassifyAsync("do a thing").GetAwaiter().GetResult();
+        await classifier.ClassifyAsync("do a thing");
 
         // The speaker is waiting on this one, unlike the fidelity check.
         Assert.Equal(Constants.JevClassifierTimeoutMs, client.LastTimeoutMs);

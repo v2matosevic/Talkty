@@ -76,13 +76,13 @@ public class PromptFidelityServiceTests : IDisposable
             }
             else if (q.Id == PromptFidelityService.AttentionQuestionId)
             {
-                var p = q.Criteria.Keys.ToDictionary(k => k, _ => 0.0);
+                var p = q.Criteria!.Keys.ToDictionary(k => k, _ => 0.0);
                 p[PromptFidelityService.NoneOption] = 1.0;
                 answers[q.Id] = new JevAnswer(q.Id, PromptFidelityService.NoneOption, 0.95, p, null);
             }
             else
             {
-                var p = q.Criteria.Keys.ToDictionary(k => k, _ => 0.0);
+                var p = q.Criteria!.Keys.ToDictionary(k => k, _ => 0.0);
                 p["omitted"] = 0.97;
                 p["preserved"] = 0.03;
                 answers[q.Id] = new JevAnswer(q.Id, "omitted", 0.93, p, null);
@@ -267,11 +267,11 @@ public class PromptFidelityServiceTests : IDisposable
                     answers[q.Id] = new JevAnswer(q.Id, null, null, null, 0.02);
                 else
                 {
-                    var p = q.Criteria.Keys.ToDictionary(k => k, _ => 0.0);
+                    var p = q.Criteria!.Keys.ToDictionary(k => k, _ => 0.0);
                     var winner = q.Id == PromptFidelityService.AttentionQuestionId
                         ? PromptFidelityService.NoneOption : "preserved";
                     p[winner] = 0.98;
-                    p[q.Criteria.Keys.First(k => k != winner)] = 0.02;
+                    p[q.Criteria!.Keys.First(k => k != winner)] = 0.02;
                     answers[q.Id] = new JevAnswer(q.Id, winner, 0.96, p, null);
                 }
             }

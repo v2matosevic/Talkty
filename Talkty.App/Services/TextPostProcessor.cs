@@ -48,7 +48,7 @@ public static partial class TextPostProcessor
     private static partial Regex FalseSentenceBreak();
 
     // Matches leading/trailing ellipsis that Whisper adds to continued segments.
-    [GeneratedRegex(@"^\s*\.{2,}\s*|\s*\.{2,}\s*$", RegexOptions.Compiled)]
+    [GeneratedRegex(@"^\s*\.{3,}\s*|\s*\.{3,}\s*$", RegexOptions.Compiled)]
     private static partial Regex SegmentEllipsis();
 
     // Matches multiple spaces.
@@ -58,8 +58,22 @@ public static partial class TextPostProcessor
     // Matches exactly 2 periods — not 3+ (which is a user-intended ellipsis).
     // Both lookbehind AND lookahead are needed: without the lookbehind, the engine
     // still matches positions 2-3 of "..." because only the trailing side is guarded.
-    [GeneratedRegex(@"(?<!\.)\.{2}(?!\.)", RegexOptions.Compiled)]
+    [GeneratedRegex(@"(?<=\w)\.{2}(?=\s|$)", RegexOptions.Compiled)]
     private static partial Regex DoublePeriod();
+
+    // Punctuation in paths, URLs, source snippets and terminal input is data.
+    // Leave such lines intact, including whitespace and trailing punctuation.
+    [GeneratedRegex(@"(?:^|\s)(?:(?:https?|file)://|(?:[A-Za-z]:|\.{1,2})?[/\\]\S|[\w.-]+[/\\][\w.-]+|" +
+        @"--?[\w-]+(?:\s|=|$)|\w[\w.-]*\.[a-z0-9]{1,10}(?=\s|$)|[cf]#|c\+\+)|" +
+        @"^\s*(?:git|cd|ls|pwd|npm|npx|pnpm|yarn|dotnet|cargo|python|pip|docker|kubectl|curl|node|mkdir|grep|rg|ssh|sudo|go test)(?:\s|$)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TechnicalLine();
+
+    private static bool IsLiteral(string text) =>
+        text.Contains('\u0060') || TechnicalLine().IsMatch(text);
+
+    [GeneratedRegex(@"\b(?:subtitle[s]?|caption[s]?|literal(?:ly)?|closing line|quote|phrase|include the words|write the words)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex LiteralCue();
 
     // Cache of compiled word-boundary regexes per replacement pattern.
     // Without this, every transcription recompiles ~44 regexes from scratch.
@@ -86,7 +100,7 @@ public static partial class TextPostProcessor
         {
             // Strip leading/trailing ellipsis Whisper adds to continued segments
             // e.g., "So what is the best..." + "...cold water" → "So what is the best" + "cold water"
-            var segment = SegmentEllipsis().Replace(segments[i], "").Trim();
+            var segment = IsLiteral(segments[i]) ? segments[i].Trim() : SegmentEllipsis().Replace(segments[i], "").Trim();
             if (string.IsNullOrEmpty(segment)) continue;
 
             if (result.Length == 0)
@@ -107,7 +121,8 @@ public static partial class TextPostProcessor
             }
             // If previous ended with .!? but this starts lowercase → false break from pause
             // Remove the terminal punctuation and merge as one sentence
-            else if (IsSentenceEnd(lastChar) && char.IsLower(firstChar))
+            else if (IsSentenceEnd(lastChar) && char.IsLower(firstChar) &&
+                     !IsLiteral(segments[i - 1]) && !IsLiteral(segment))
             {
                 // Remove the trailing punctuation (it was a false sentence break)
                 result.Length--;
@@ -117,7 +132,7 @@ public static partial class TextPostProcessor
 
                 result.Append(' ');
                 result.Append(segment);
-                Log.Debug($"Merged fragment: ...{segment[..Math.Min(30, segment.Length)]}");
+                Log.Debug("Merged sentence fragments");
             }
             // If previous didn't end with punctuation, just join with a space
             else
@@ -142,6 +157,7 @@ public static partial class TextPostProcessor
     {
         if (string.IsNullOrWhiteSpace(text))
             return text;
+        if (IsLiteral(text)) return text.Trim();
 
         var result = text;
 
@@ -173,7 +189,7 @@ public static partial class TextPostProcessor
     /// Applies vocabulary replacements to the transcribed text.
     /// Matches are case-insensitive and word-boundary-aware to avoid partial matches.
     /// </summary>
-    public static string ApplyReplacements(string text, IReadOnlyDictionary<string, string> replacements)
+    public static string ApplyReplacements(string text, IReadOnlyDictionary<string, string> replacements, IReadOnlyCollection<string>? exactSpellingKeys = null)
     {
         if (string.IsNullOrWhiteSpace(text) || replacements.Count == 0)
             return text;
@@ -185,6 +201,13 @@ public static partial class TextPostProcessor
             if (string.IsNullOrWhiteSpace(pattern))
                 continue;
 
+            bool exact = exactSpellingKeys?.Contains(pattern, StringComparer.OrdinalIgnoreCase) == true;
+            if (exact)
+            {
+                result = Regex.Replace(result, @"(?<!\w)" + Regex.Escape(pattern) + @"(?!\w)", _ => replacement,
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                continue;
+            }
             var regex = GetReplacementRegex(pattern);
 
             result = regex.Replace(result, match =>
@@ -216,16 +239,20 @@ public static partial class TextPostProcessor
     {
         if (string.IsNullOrWhiteSpace(text))
             return text;
+        if (IsLiteral(text) || LiteralCue().IsMatch(text)) return text.Trim();
 
         var cleaned = NonSpeechTokens().Replace(text, " ");
         // $1 preserves the captured sentence terminator (if any) that preceded the hallucination.
         // When no terminator was captured (start-of-text branch), $1 is empty — the whole phrase goes.
-        cleaned = EndOfTranscriptHallucination().Replace(cleaned, "$1");
+        var withoutClosing = EndOfTranscriptHallucination().Replace(cleaned, "$1");
+        // A whole spoken sentence can be intentional. Never erase it solely
+        // because it also occurs as a stock closing on unrelated recordings.
+        if (!string.IsNullOrWhiteSpace(withoutClosing)) cleaned = withoutClosing;
         cleaned = MultipleSpaces().Replace(cleaned, " ").Trim();
 
         if (cleaned != text.Trim())
         {
-            Log.Debug($"Hallucination stripped: \"{text.Trim()}\" → \"{cleaned}\"");
+            Log.Debug("Removed likely non-speech content");
         }
 
         return cleaned;

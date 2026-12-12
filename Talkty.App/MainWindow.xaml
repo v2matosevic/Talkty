@@ -4,8 +4,8 @@
         xmlns:tb="http://www.hardcodet.net/taskbar"
         xmlns:controls="clr-namespace:Talkty.App.Controls"
         Title="Talkty"
-        Height="520"
-        Width="420"
+        Height="640"
+        Width="600"
         MinHeight="420"
         MinWidth="380"
         UseLayoutRounding="True"
@@ -66,7 +66,7 @@
                 </Grid>
 
                 <!-- Content -->
-                <Grid Grid.Row="1" Margin="24,0,24,24">
+                <Grid Grid.Row="1" Margin="24,0,24,16">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -128,7 +128,7 @@
                     <!-- Main Recording Button -->
                     <Button Grid.Row="1"
                             x:Name="RecordButton"
-                            Padding="18,14"
+                            Padding="18,10"
                             Cursor="Hand"
                             Command="{Binding ToggleListeningCommand}"
                             AutomationProperties.Name="Start or stop recording"
@@ -304,7 +304,7 @@
                     </Border>
 
                     <!-- Status Row -->
-                    <Grid Grid.Row="3" Margin="0,10,0,0">
+                    <Grid Grid.Row="3" Margin="0,6,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
@@ -351,7 +351,7 @@
                     </Grid>
 
                     <Button Grid.Row="4" Click="CaptureHub_Click" HorizontalContentAlignment="Stretch"
-                            Padding="10,7" Margin="0,6,0,10"
+                            Padding="10,7" Margin="0,4,0,8"
                             AutomationProperties.Name="Choose dictation destination" ToolTip="Choose a destination for dictation">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
@@ -374,84 +374,67 @@
                         </Grid>
                     </Button>
 
-                    <!-- Recent Transcriptions -->
+                    <!-- Recording library -->
                     <Grid Grid.Row="5">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-
-                        <Border Grid.Row="1" Background="{StaticResource Zinc900Brush}" CornerRadius="8" Padding="10" Margin="0,0,0,10"
-                                Visibility="{Binding RecoverableRecordings.Count, Converter={StaticResource CountToVisibilityConverter}}">
-                            <StackPanel>
-                                <TextBlock Text="Saved recordings to retry" Foreground="{StaticResource Zinc200Brush}" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                                <ScrollViewer MaxHeight="110" VerticalScrollBarVisibility="Auto">
-                                    <ItemsControl ItemsSource="{Binding RecoverableRecordings}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <StackPanel Margin="0,4,0,8">
-                                                    <TextBlock Text="{Binding Label}" Foreground="{StaticResource Zinc300Brush}"/>
-                                                    <TextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="{StaticResource Zinc400Brush}" FontSize="11"/>
-                                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                                        <Button Content="Retry" Style="{StaticResource SmallButton}" MinHeight="28" Margin="0,0,8,0"
-                                                                Command="{Binding DataContext.RetryRecordingCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
-                                                        <Button Content="Discard" Style="{StaticResource SmallButton}" MinHeight="28"
-                                                                Command="{Binding DataContext.DiscardRecordingCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
-                                                    </StackPanel>
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
+                        <Grid Margin="0,0,0,6">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="RecentTab" GroupName="Library" IsChecked="True"
+                                             Style="{StaticResource SettingsNavItem}" AutomationProperties.Name="Recent transcriptions">
+                                    <TextBlock Text="{Binding History.Count, StringFormat='Recent · {0}'}"/>
+                                </RadioButton>
+                                <RadioButton x:Name="RetryTab" GroupName="Library"
+                                             Style="{StaticResource SettingsNavItem}" AutomationProperties.Name="Recordings to retry">
+                                    <TextBlock Text="{Binding RecoverableRecordings.Count, StringFormat='To retry · {0}'}"/>
+                                </RadioButton>
                             </StackPanel>
-                        </Border>
-
-                        <Grid Grid.Row="0" Margin="0,0,0,10">
-                            <TextBlock Text="{Binding History.Count, StringFormat='Recent · {0}'}"
-                                       FontSize="12"
-                                       FontWeight="SemiBold"
-                                       Foreground="{StaticResource Zinc400Brush}"
-                                       VerticalAlignment="Center"/>
-                            <Button Content="Clear"
-                                    FontSize="10"
-                                    HorizontalAlignment="Right"
-                                    Command="{Binding ClearHistoryCommand}"
-                                    ToolTip="Remove all history entries"
-                                    Visibility="{Binding History.Count, Converter={StaticResource CountToVisibilityConverter}}">
-                                <Button.Style>
-                                    <Style TargetType="Button">
-                                    <Setter Property="Foreground" Value="{StaticResource Zinc400Brush}"/>
-                                        <Setter Property="Background" Value="Transparent"/>
-                                        <Setter Property="Cursor" Value="Hand"/>
-                                        <Setter Property="Template">
-                                            <Setter.Value>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Border Background="{TemplateBinding Background}" CornerRadius="4" Padding="6,2">
-                                                        <ContentPresenter/>
-                                                    </Border>
-                                                </ControlTemplate>
-                                            </Setter.Value>
-                                        </Setter>
-                                        <Style.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter Property="Foreground" Value="{StaticResource Zinc300Brush}"/>
-                                                <Setter Property="Background" Value="{StaticResource Zinc800Brush}"/>
-                                            </Trigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
+                            <Grid HorizontalAlignment="Right" Visibility="{Binding IsChecked, ElementName=RecentTab, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <Button Content="Clear history"
+                                        FontSize="10"
+                                        HorizontalAlignment="Right"
+                                        Command="{Binding ClearHistoryCommand}"
+                                        ToolTip="Remove all history entries"
+                                        Visibility="{Binding History.Count, Converter={StaticResource CountToVisibilityConverter}}">
+                                    <Button.Style>
+                                        <Style TargetType="Button">
+                                        <Setter Property="Foreground" Value="{StaticResource Zinc400Brush}"/>
+                                            <Setter Property="Background" Value="Transparent"/>
+                                            <Setter Property="Cursor" Value="Hand"/>
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border Background="{TemplateBinding Background}" CornerRadius="4" Padding="6,2">
+                                                            <ContentPresenter/>
+                                                        </Border>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                            <Style.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource Zinc300Brush}"/>
+                                                    <Setter Property="Background" Value="{StaticResource Zinc800Brush}"/>
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </Grid>
                         </Grid>
-
-                            <Grid Grid.Row="2" Margin="0,5,0,7" Visibility="{Binding History.Count, Converter={StaticResource CountToVisibilityConverter}}">
+                        <Grid Grid.Row="1" x:Name="RecentPane" Visibility="{Binding IsChecked, ElementName=RecentTab, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <Grid Grid.Row="0" Margin="0,5,0,7" Visibility="{Binding History.Count, Converter={StaticResource CountToVisibilityConverter}}">
                                 <TextBox x:Name="HistorySearchBox" Text="{Binding HistorySearch, UpdateSourceTrigger=PropertyChanged}" Padding="10,6" FontSize="11" AutomationProperties.Name="Search recordings" ToolTip="Search full text and original dictation"/>
                                 <TextBlock Text="Search recordings" Margin="11,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource Zinc500Brush}" FontSize="11" IsHitTestVisible="False">
                                     <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HistorySearch}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                                 </TextBlock>
                             </Grid>
-                            <ListBox Grid.Row="3" x:Name="HistoryList" ItemsSource="{Binding HistoryView}"
+                            <ListBox Grid.Row="1" x:Name="HistoryList" ItemsSource="{Binding HistoryView}"
                                      Background="Transparent" BorderThickness="0" Padding="0"
                                      ScrollViewer.VerticalScrollBarVisibility="Auto"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -544,6 +527,13 @@
                                                     <TextBlock Text="{Binding Timestamp, StringFormat='{}{0:ddd, d MMM · HH:mm}'}"
                                                                FontSize="10" Foreground="{StaticResource Zinc400Brush}"
                                                                Margin="0,5,0,0"/>
+                                                    <Button Content="Copy original" HorizontalAlignment="Left"
+                                                            Margin="0,5,0,0" Padding="8,3" FontSize="11"
+                                                            Style="{StaticResource SmallButton}"
+                                                            Visibility="{Binding HasOriginalRecognition, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                            ToolTip="Copy what the recognizer returned before text cleanup"
+                                                            Command="{Binding DataContext.CopyOriginalCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                            CommandParameter="{Binding}"/>
                                                 </StackPanel>
 
                                                 <!-- Stable actions remain visible for mouse and keyboard users. -->
@@ -553,6 +543,11 @@
                                                             Margin="10,0,0,0"
                                                             VerticalAlignment="Top"
                                                             Visibility="Visible">
+                                                    <Button Width="24" Height="24" Style="{StaticResource IconButton}" Click="CorrectSpelling_Click"
+                                                            AutomationProperties.Name="Correct spelling" ToolTip="Correct spelling">
+                                                        <Path Data="M4,16 L4,20 L8,19 L20,7 L17,4 Z M14,7 L17,10" Stroke="{StaticResource Zinc400Brush}"
+                                                              StrokeThickness="1.5" Width="13" Height="13" Stretch="Uniform"/>
+                                                    </Button>
                                                     <Button Width="24" Height="24"
                                                             AutomationProperties.Name="Copy transcription or prompt"
                                                             Style="{StaticResource IconButton}"
@@ -590,43 +585,94 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
 
-                        <TextBlock Grid.Row="3" Text="No matching recordings" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{StaticResource Zinc400Brush}" FontSize="12">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers>
-                                    <MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding HasHistorySearch}" Value="True"/><Condition Binding="{Binding HistoryView.IsEmpty}" Value="True"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger>
-                                </Style.Triggers></Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                        <!-- Empty State -->
-                        <StackPanel Grid.Row="3"
-                                    VerticalAlignment="Center"
-                                    HorizontalAlignment="Center">
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Style.Triggers>
-                                        <MultiDataTrigger>
-                                            <MultiDataTrigger.Conditions>
-                                                <Condition Binding="{Binding History.Count}" Value="0"/>
-                                                <Condition Binding="{Binding RecoverableRecordings.Count}" Value="0"/>
-                                                <Condition Binding="{Binding HasHistorySearch}" Value="False"/>
-                                            </MultiDataTrigger.Conditions>
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </MultiDataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </StackPanel.Style>
-                            <TextBlock Text="No transcriptions yet"
-                                       FontSize="12"
-                                       Foreground="{StaticResource Zinc400Brush}"
-                                       HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="EmptyStateHotkeyText"
-                                       Text="Press Alt+Q to start"
-                                       FontSize="11"
-                                       Foreground="{StaticResource Zinc400Brush}"
-                                       HorizontalAlignment="Center"
-                                       Margin="0,4,0,0"/>
-                        </StackPanel>
+                            <TextBlock Grid.Row="1" Text="No matching recordings" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{StaticResource Zinc400Brush}" FontSize="12">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers>
+                                        <MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding HasHistorySearch}" Value="True"/><Condition Binding="{Binding HistoryView.IsEmpty}" Value="True"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger>
+                                    </Style.Triggers></Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <!-- Empty State -->
+                            <StackPanel Grid.Row="1"
+                                        VerticalAlignment="Center"
+                                        HorizontalAlignment="Center">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding History.Count}" Value="0"/>
+                                                    <Condition Binding="{Binding HasHistorySearch}" Value="False"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="No transcriptions yet"
+                                           FontSize="12"
+                                           Foreground="{StaticResource Zinc400Brush}"
+                                           HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="EmptyStateHotkeyText"
+                                           Text="Press Alt+Q to start"
+                                           FontSize="11"
+                                           Foreground="{StaticResource Zinc400Brush}"
+                                           HorizontalAlignment="Center"
+                                           Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                        <Grid Grid.Row="1" x:Name="RetryPane" Visibility="{Binding IsChecked, ElementName=RetryTab, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ListBox ItemsSource="{Binding RecoverableRecordings}" x:Name="RetryList"
+                                     HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
+                                     VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling"
+                                     AutomationProperties.Name="Saved recordings">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{StaticResource Zinc900Brush}" CornerRadius="8" Padding="12" Margin="0,2,0,4">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Label}" Foreground="{StaticResource Zinc300Brush}"/>
+                                                <TextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="{StaticResource Zinc400Brush}" FontSize="11"/>
+                                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                                    <Button MinHeight="28" Margin="0,0,8,0"
+                                                            Command="{Binding DataContext.PlayRecordingCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                            CommandParameter="{Binding}">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource SmallButton}">
+                                                                <Setter Property="Content" Value="Play"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                                                                        <Setter Property="Content" Value="Stop"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+                                                    <Button Content="Retry" Style="{StaticResource SmallButton}" MinHeight="28" Margin="0,0,8,0"
+                                                            Command="{Binding DataContext.RetryRecordingCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"/>
+                                                    <Button Content="Discard" Style="{StaticResource SmallButton}" MinHeight="28"
+                                                            Command="{Binding DataContext.DiscardRecordingCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock Text="No recordings to retry" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{StaticResource Zinc400Brush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding RecoverableRecordings.Count}" Value="0">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
                     </Grid>
                 </Grid>
             </Grid>

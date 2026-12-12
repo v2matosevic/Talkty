@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private OverlayWindow? _overlayWindow;
     private System.Windows.Threading.DispatcherTimer? _commandLinger;
     private SettingsWindow? _settingsWindow;
+    private SpellingWindow? _spellingWindow;
     private bool _isExiting;
     private DateTime _lastHotkeyTime = DateTime.MinValue;
     private static readonly TimeSpan HotkeyDebounceInterval = TimeSpan.FromMilliseconds(Constants.HotkeyDebounceMs);
@@ -109,8 +110,8 @@ public partial class MainWindow : Window
         _viewModel.LivePreview += OnLivePreview;
         _viewModel.RequestShowSettings += OnRequestShowSettings;
         _viewModel.RequestShowToast += OnRequestShowToast;
-        _viewModel.RecordingStarted += OnRecordingStarted;
-        _viewModel.RecordingStopped += OnRecordingStopped;
+        _viewModel.CancellationAvailable += OnCancellationAvailable;
+        _viewModel.CancellationEnded += OnCancellationEnded;
 
         DataContext = _viewModel;
         Log.Debug("DataContext set");
@@ -118,6 +119,8 @@ public partial class MainWindow : Window
         Loaded += OnLoaded;
         Closing += OnClosing;
         StateChanged += OnStateChanged;
+        IsVisibleChanged += (_, _) => { if (!IsVisible) _viewModel.StopPlayback(); };
+        RetryTab.Unchecked += (_, _) => _viewModel.StopPlayback();
 
         Log.Info("MainWindow constructor completed");
     }
@@ -150,7 +153,9 @@ public partial class MainWindow : Window
         // Register hotkey from settings
         RegisterConfiguredHotkey(handle);
         RegisterCommandHotkey(handle);
+        RegisterHoldHotkey(handle);
 
+        _hotkeyService.HoldHotkeyPressed += OnHoldHotkeyPressed;
         _hotkeyService.HotkeyPressed += OnHotkeyPressed;
         _hotkeyService.CancelHotkeyPressed += OnCancelHotkeyPressed;
         _hotkeyService.CommandHotkeyPressed += OnCommandHotkeyPressed;
@@ -180,6 +185,7 @@ public partial class MainWindow : Window
     private void RegisterConfiguredHotkey(nint handle)
     {
         var settings = _settingsService.Settings;
+        _hotkeyService.ConfigureHoldHotkey(handle, false);
         var modifier = settings.HotkeyModifier;
         var key = settings.HotkeyKey;
 
@@ -236,6 +242,19 @@ public partial class MainWindow : Window
         }
     }
 
+    private void RegisterHoldHotkey(nint handle)
+    {
+        if (!_hotkeyService.ConfigureHoldHotkey(handle, _settingsService.Settings.HoldToTalkEnabled))
+            Toast.Show("Ctrl+Alt+Space is already in use. Hold-to-talk is unavailable.", ToastType.Warning, 6000);
+    }
+
+    private async void OnHoldHotkeyPressed(object? sender, EventArgs e)
+    {
+        if (_spellingWindow?.IsVisible == true || _settingsWindow?.IsVisible == true || !IsEnabled) return;
+        try { await _viewModel.HoldToTalkAsync(HotkeyService.IsHoldChordDown); }
+        catch (Exception ex) { Log.Error("Hold-to-talk failed", ex); }
+    }
+
     private void OnHotkeyPressed(object? sender, EventArgs e)
     {
         // Settings and dictation share a recorder. A modal microphone test must not
@@ -245,6 +264,7 @@ public partial class MainWindow : Window
             _settingsWindow.Activate();
             return;
         }
+        if (_spellingWindow?.IsVisible == true || !IsEnabled) return;
         var now = DateTime.Now;
         var elapsed = now - _lastHotkeyTime;
 
@@ -276,6 +296,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (_spellingWindow?.IsVisible == true || !IsEnabled) return;
         var now = DateTime.Now;
         if (now - _lastHotkeyTime < HotkeyDebounceInterval)
         {
@@ -324,7 +345,7 @@ public partial class MainWindow : Window
         });
     }
 
-    private void OnRecordingStarted(object? sender, EventArgs e)
+    private void OnCancellationAvailable(object? sender, EventArgs e)
     {
         Dispatcher.Invoke(() =>
         {
@@ -333,7 +354,7 @@ public partial class MainWindow : Window
         });
     }
 
-    private void OnRecordingStopped(object? sender, EventArgs e)
+    private void OnCancellationEnded(object? sender, EventArgs e)
     {
         Dispatcher.Invoke(() =>
         {
@@ -411,7 +432,7 @@ public partial class MainWindow : Window
                 }
                 break;
             case nameof(MainViewModel.StatusText):
-                Log.Debug($"StatusText changed to: {_viewModel.StatusText}");
+                Log.Debug("Status changed");
                 if (_viewModel.StatusText == "Copied to clipboard")
                 {
                     _overlayWindow.ViewModel.StatusText = "Copied!";
@@ -571,6 +592,7 @@ public partial class MainWindow : Window
                     var handle = new WindowInteropHelper(this).Handle;
                     RegisterConfiguredHotkey(handle);
                     RegisterCommandHotkey(handle);
+                    RegisterHoldHotkey(handle);
 
                     // Update hotkey badge display
                     UpdateHotkeyBadge();
@@ -599,6 +621,7 @@ public partial class MainWindow : Window
         }
 
         Log.Info("Cleaning up resources...");
+        _hotkeyService.HoldHotkeyPressed -= OnHoldHotkeyPressed;
         _hotkeyService.HotkeyPressed -= OnHotkeyPressed;
         _hotkeyService.CancelHotkeyPressed -= OnCancelHotkeyPressed;
         _hotkeyService.CommandHotkeyPressed -= OnCommandHotkeyPressed;
@@ -612,8 +635,8 @@ public partial class MainWindow : Window
         _commandLinger?.Stop();
         _viewModel.RequestShowSettings -= OnRequestShowSettings;
         _viewModel.RequestShowToast -= OnRequestShowToast;
-        _viewModel.RecordingStarted -= OnRecordingStarted;
-        _viewModel.RecordingStopped -= OnRecordingStopped;
+        _viewModel.CancellationAvailable -= OnCancellationAvailable;
+        _viewModel.CancellationEnded -= OnCancellationEnded;
         _viewModel.Dispose();
         Log.Debug("MainViewModel disposed");
 
@@ -661,18 +684,19 @@ public partial class MainWindow : Window
 
     private void TrayIcon_TrayMouseDoubleClick(object sender, RoutedEventArgs e)
     {
-        Log.Info("Tray icon: Double-click");
-        Show();
-        WindowState = WindowState.Normal;
-        Activate();
-        Topmost = true;
-        Topmost = false;
-        Focus();
+        ShowFromTray();
     }
 
     private void OpenMenuItem_Click(object sender, RoutedEventArgs e)
     {
-        Log.Info("Tray menu: Open clicked");
+        ShowFromTray();
+    }
+
+    private bool TrayAvailable => !_isExiting && !Dispatcher.HasShutdownStarted;
+
+    private void ShowFromTray()
+    {
+        if (!TrayAvailable) return;
         Show();
         WindowState = WindowState.Normal;
         Activate();
@@ -683,6 +707,7 @@ public partial class MainWindow : Window
 
     private void SettingsMenuItem_Click(object sender, RoutedEventArgs e)
     {
+        if (!TrayAvailable) return;
         Log.Info("Tray menu: Settings clicked");
         Show();
         WindowState = WindowState.Normal;
@@ -692,6 +717,7 @@ public partial class MainWindow : Window
 
     private void AboutMenuItem_Click(object sender, RoutedEventArgs e)
     {
+        if (!TrayAvailable) return;
         Log.Info("Tray menu: About clicked");
         var aboutWindow = new AboutWindow();
         aboutWindow.Owner = this;
@@ -700,17 +726,29 @@ public partial class MainWindow : Window
 
     private void ExitMenuItem_Click(object sender, RoutedEventArgs e)
     {
+        if (!TrayAvailable) return;
         Log.Info("Tray menu: Exit clicked");
         _isExiting = true;
         Close();
         Application.Current.Shutdown();
     }
 
+    private void CorrectSpelling_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: TranscriptionHistoryItem item } ||
+            _viewModel.IsListening || _viewModel.IsTranscribing) return;
+        _viewModel.StopPlayback();
+        _spellingWindow = new SpellingWindow(item.Transcription, _settingsService.Settings.UseCustomVocabulary,
+            (heard, spelling) => _viewModel.RememberSpelling(item, heard, spelling)) { Owner = this };
+        try { _spellingWindow.ShowDialog(); }
+        finally { _spellingWindow = null; }
+    }
+
     private void HistoryItem_Click(object sender, MouseButtonEventArgs e)
     {
         if (sender is FrameworkElement element && element.DataContext is TranscriptionHistoryItem item)
         {
-            Log.Debug($"History item clicked: {item.Preview}");
+            Log.Debug("History item clicked");
             _viewModel.CopyHistoryItemCommand.Execute(item);
         }
     }

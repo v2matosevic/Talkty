@@ -16,6 +16,119 @@ namespace Talkty.Tests;
 public partial class TranscriptionFlowTests
 {
     [Fact]
+    public Task CorrectionDialogUpdatesSelectedHistoryAndNextDictation() => ui.Run(async () =>
+    {
+        using var context = new Context();
+        var vm = context.ViewModel;
+        var item = new TranscriptionHistoryItem { Text = "Open Eye phone." };
+        vm.History.Add(item);
+        _ = LoadPreview("Talkty.App/MainWindow.xaml");
+        var dialog = new Talkty.App.Views.SpellingWindow(item.Text, false, (heard, spelling) => vm.RememberSpelling(item, heard, spelling))
+        { ShowActivated = false, ShowInTaskbar = false, Left = -10000, Top = -10000, WindowStartupLocation = WindowStartupLocation.Manual };
+        dialog.ContentRendered += (_, _) =>
+        {
+            var transcript = (TextBox)dialog.FindName("Transcript");
+            transcript.Select(5, 9);
+            ((TextBox)dialog.FindName("Spelling")).Text = "iPhone";
+            dialog.UpdateLayout();
+            SavePreview((FrameworkElement)dialog.Content, (int)dialog.ActualWidth, (int)dialog.ActualHeight, "correct-spelling.png");
+            ((Button)dialog.FindName("SaveRule")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (dialog.IsVisible) dialog.DialogResult = false;
+        };
+        Assert.True(dialog.ShowDialog());
+        Assert.Equal("Open iPhone.", vm.History[0].Text);
+        var settings = new SettingsViewModel(context.Settings, context.Audio);
+        settings.SettingsSaved += (_, saved) => vm.ApplySettings(saved);
+        settings.Save();
+        context.Engine.Text = "Eye phone works";
+        await context.Record();
+        Assert.Equal("iPhone works.", vm.History[0].Text);
+    });
+
+    [Fact]
+    public Task HoldReleaseFinishesOnlyItsOwnTakeAndRespectsTheSetting() => ui.Run(async () =>
+    {
+        using var context = new Context();
+        var vm = context.ViewModel;
+        vm.IsModelLoaded = true;
+        await vm.HoldToTalkAsync(() => false);
+        Assert.Empty(vm.History);
+        var settings = new SettingsViewModel(context.Settings, context.Audio) { HoldToTalkEnabled = true };
+        settings.SettingsSaved += (_, saved) => vm.ApplySettings(saved);
+        settings.Save();
+        vm.IsModelLoaded = true;
+        bool down = true;
+        var held = vm.HoldToTalkAsync(() => down);
+        Assert.True(vm.IsListening);
+        Assert.Empty(vm.History);
+        await vm.HoldToTalkAsync(() => false);
+        Assert.True(vm.IsListening);
+        down = false;
+        await held;
+        Assert.False(vm.IsListening);
+        Assert.Single(vm.History);
+        var cancelled = vm.HoldToTalkAsync(() => true);
+        vm.CancelRecording();
+        await vm.ToggleListeningAsync();
+        await cancelled;
+        Assert.True(vm.IsListening);
+        Assert.Single(vm.History);
+        vm.CancelRecording();
+    });
+
+    [Fact]
+    public Task RetryViewKeepsSavedTakesSeparateFromHistorySearch() => ui.Run(async () =>
+    {
+        using var context = new Context();
+        var vm = context.ViewModel;
+        vm.IsModelLoaded = true;
+        vm.StatusText = "Ready";
+        vm.History.Add(new TranscriptionHistoryItem { Text = "Meeting notes" });
+        vm.HistorySearch = "meeting";
+        for (var i = 0; i < 12; i++)
+            vm.RecoverableRecordings.Add(new Talkty.App.Services.RecoverableRecording
+            {
+                Error = "Connection interrupted. Your recording is saved.",
+                Timestamp = new DateTime(2026, 12, 4, 10, 30, 0).AddMinutes(-i),
+                Samples = new float[16000]
+            });
+        var surface = LoadPreview("Talkty.App/MainWindow.xaml");
+        surface.DataContext = vm;
+        Layout(surface, 600, 640);
+        var retryTab = (RadioButton)surface.FindName("RetryTab");
+        var recentTab = (RadioButton)surface.FindName("RecentTab");
+        retryTab.IsChecked = true;
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Layout(surface, 600, 640);
+        Assert.Equal(Visibility.Collapsed, ((Grid)surface.FindName("RecentPane")).Visibility);
+        var list = (ListBox)surface.FindName("RetryList");
+        Assert.True(list.ActualHeight > 250);
+        var retry = Descendants<Button>(list).First(button => Equals(button.Content, "Retry"));
+        Assert.Same(vm.RetryRecordingCommand, retry.Command);
+        Assert.Same(vm.RecoverableRecordings[0], retry.CommandParameter);
+        var play = Descendants<Button>(list).First(button => Equals(button.Content, "Play"));
+        Assert.Same(vm.PlayRecordingCommand, play.Command);
+        var playing = vm.PlayRecordingCommand.ExecuteAsync(play.CommandParameter);
+        Assert.True(vm.RecoverableRecordings[0].IsPlaying);
+        await vm.PlayRecordingCommand.ExecuteAsync(play.CommandParameter);
+        await playing;
+        Assert.False(vm.RecoverableRecordings[0].IsPlaying);
+        Assert.Single(vm.History);
+        SavePreview(surface, 600, 640, "retry-library.png");
+        list.ScrollIntoView(vm.RecoverableRecordings[^1]);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Layout(surface, 600, 640);
+        Assert.NotNull(list.ItemContainerGenerator.ContainerFromIndex(list.Items.Count - 1));
+        vm.RecoverableRecordings.Clear();
+        Layout(surface, 600, 640);
+        Assert.Equal(Visibility.Visible, Descendants<TextBlock>(surface).Single(t => t.Text == "No recordings to retry").Visibility);
+        recentTab.IsChecked = true;
+        Layout(surface, 600, 640);
+        Assert.Equal(Visibility.Collapsed, ((Grid)surface.FindName("RetryPane")).Visibility);
+        Assert.Equal("meeting", ((TextBox)surface.FindName("HistorySearchBox")).Text);
+    });
+
+    [Fact]
     public Task HistorySearchFindsFullOriginalTextWithoutChangingSavedContent() => ui.Run(() =>
     {
         using var context = new Context();
@@ -166,6 +279,7 @@ public partial class TranscriptionFlowTests
 
     [Theory]
     [InlineData(420, 520)]
+    [InlineData(600, 640)]
     [InlineData(380, 420)]
     [InlineData(720, 640)]
     public Task HistoryLayoutVirtualizesAndRecordingControlIsAButton(int width, int height) => ui.Run(async () =>

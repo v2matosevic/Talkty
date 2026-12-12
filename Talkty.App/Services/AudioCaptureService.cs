@@ -9,13 +9,13 @@ public class AudioCaptureService : IAudioCaptureService
     private IWaveIn? _waveIn;
     private readonly Func<int, IWaveIn> _createRecorder;
     private List<float> _floatSamples = [];
-    private float[] _conversionBuffer = new float[4096];
     private string? _selectedDeviceId;
     private readonly object _recordingLock = new();
     private readonly object _dataLock = new();
     private TaskCompletionSource<bool>? _stopCompletion;
     private bool _disposed;
     private volatile bool _isRecording;
+    private long _startTimestamp;
 
     public event EventHandler<float>? AudioLevelChanged;
     public bool IsRecording => _isRecording;
@@ -54,6 +54,7 @@ public class AudioCaptureService : IAudioCaptureService
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (IsRecording) return;
+            _startTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
 
             // Retire the old device before opening another, including after cancellation.
             ReleaseRecorder();
@@ -63,8 +64,9 @@ public class AudioCaptureService : IAudioCaptureService
             lock (_dataLock)
             {
                 _waveIn = recorder;
-                // Grow for longer dictations instead of reserving 7.7 MB for every clip.
-                _floatSamples = new List<float>(Constants.SampleRate * 15);
+                // Reuse short-take storage and drop oversized buffers before the next take.
+                if (_floatSamples.Capacity > Constants.SampleRate * 15) _floatSamples = [];
+                _floatSamples.Clear();
                 _stopCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 recorder.DataAvailable += OnDataAvailable;
                 recorder.RecordingStopped += OnRecordingStopped;
@@ -174,20 +176,21 @@ public class AudioCaptureService : IAudioCaptureService
             lock (_dataLock)
             {
                 // A retired device may already have queued a callback. It must never
-                // append to the next recording or race on its conversion buffer.
+                // append to the next recording.
                 if (!ReferenceEquals(sender, _waveIn)) return;
                 var shorts = MemoryMarshal.Cast<byte, short>(e.Buffer.AsSpan(0, e.BytesRecorded));
-                if (_conversionBuffer.Length < shorts.Length)
-                    _conversionBuffer = new float[shorts.Length];
+                var offset = _floatSamples.Count;
+                if (offset == 0 && shorts.Length != 0)
+                    Log.Info($"First audio buffer: {System.Diagnostics.Stopwatch.GetElapsedTime(_startTimestamp).TotalMilliseconds:F0}ms after recorder requested");
+                CollectionsMarshal.SetCount(_floatSamples, checked(offset + shorts.Length));
+                var destination = CollectionsMarshal.AsSpan(_floatSamples)[offset..];
 
                 for (int i = 0; i < shorts.Length; i++)
                 {
                     var sample = shorts[i] / 32768f;
-                    _conversionBuffer[i] = sample;
+                    destination[i] = sample;
                     max = Math.Max(max, Math.Abs(sample));
                 }
-                // Keep accepting the current device's final buffers after StopRecording.
-                _floatSamples.AddRange(_conversionBuffer.AsSpan(0, shorts.Length));
             }
             AudioLevelChanged?.Invoke(this, max);
         }

@@ -522,7 +522,7 @@ public class WhisperEngine : ITranscriptionEngine
                 {
                     linkedCts.Token.ThrowIfCancellationRequested();
                     segmentCount++;
-                    Log.Debug($"Segment {segmentCount}: [{segment.Start:mm\\:ss} - {segment.End:mm\\:ss}] \"{segment.Text}\"");
+                    Log.Debug($"Segment {segmentCount}: {segment.Text.Length} chars");
                     segments.Add(segment.Text);
 
                     // Fire first-segment callback so caller can copy to clipboard immediately
@@ -591,6 +591,8 @@ public class WhisperEngine : ITranscriptionEngine
         }
         catch (Exception ex)
         {
+            if (cancellationToken.IsCancellationRequested)
+                throw new OperationCanceledException("Whisper operation cancelled", ex, cancellationToken);
             Log.Error("WhisperEngine.TranscribeAsync exception", ex);
             return new TranscriptionResult
             {

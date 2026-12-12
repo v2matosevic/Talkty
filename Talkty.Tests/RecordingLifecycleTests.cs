@@ -46,13 +46,17 @@ public partial class TranscriptionFlowTests
         vm.CancellationAvailable += (_, _) => registrations++;
         vm.CancellationEnded += (_, _) => releases++;
         var late = new TaskCompletionSource<TranscriptionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Action<string>? send = null;
-        c.Engine.Run = (_, first) => { send = first; return late.Task; };
+        var entered = new TaskCompletionSource<Action<string>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        c.Engine.Run = (_, first) => { entered.SetResult(first); return late.Task; };
         await vm.StartListeningAsync();
         var processing = vm.StopListeningAndTranscribeAsync();
         Assert.Equal(1, registrations);
         Assert.Equal(0, releases);
+        // Completing the pause worker can yield before the final decoder starts.
+        // Exercise cancellation inside that decoder, regardless of scheduling.
+        var send = await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.NotNull(send);
+        Assert.Equal(0, releases);
         vm.CancelRecording();
         vm.CancelRecording();
         await processing.WaitAsync(TimeSpan.FromSeconds(3));

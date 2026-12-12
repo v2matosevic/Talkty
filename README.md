@@ -11,8 +11,8 @@ speak, and your words land on the clipboard (and optionally type themselves at t
 cursor). Transcription runs entirely on your device by default. No account, no
 internet, no telemetry. Free and open source.
 
-**[Talkty 1.5.0](https://github.com/v2matosevic/Talkty/releases/tag/v1.5.0)** is the latest
-stable release. See the [release record](docs/RELEASE-1.5.0.md) for changes and verification.
+**[Talkty 1.6.1](https://github.com/v2matosevic/Talkty/releases/tag/v1.6.1)** is the latest
+stable Windows release. See the [release record](docs/RELEASE-1.6.1.md) for changes and verification.
 
 ![Talkty, the floating recording pill with a live waveform](./docs/assets/hero.png)
 

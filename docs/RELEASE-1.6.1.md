@@ -3,6 +3,9 @@
 This release includes all desktop changes since the public 1.5.0 release, including
 the intermediate local 1.6.0 build. It targets Windows 10 and 11 on x64.
 
+Published on 12 December 2026 at 01:25 UTC. [Download the Windows installer](https://github.com/v2matosevic/Talkty/releases/download/v1.6.1/TalktySetup-1.6.1.exe)
+or [get the checksum](https://github.com/v2matosevic/Talkty/releases/download/v1.6.1/TalktySetup-1.6.1.sha256).
+
 ## What changed
 
 Press `Alt+Q` to start and stop, or enable **Hold Ctrl+Alt+Space to dictate**.
@@ -52,13 +55,30 @@ standalone CUDA pack is unchanged. The installer includes Vulkan, CPU and Opus.
 
 ## Verification and limits
 
-The local 1.6.1 candidate passed 430 tests. A controlled English recording of
+The [tagged source](https://github.com/v2matosevic/Talkty/tree/v1.6.1) is
+`e7957a7257fa9558568e0b09312b34415178143a`. Both the isolated local
+Release build and [GitHub Windows CI](https://github.com/v2matosevic/Talkty/actions/runs/48912286888)
+passed all 430 tests with zero build warnings or errors. A timing-dependent
+test now waits for the decoder callback before exercising Escape. All cancellation
+assertions remain in place. The spelling, recording recovery, history, behavior
+settings and overlay views were inspected in offscreen WPF renders.
+
+The standard self-contained installer has 492 payload files and is 61,623,228
+bytes. Its SHA-256 is `3ed41477b628f5212186fb8dbf6de13e29fbc3eb7cdfcfc844a8153d3f07523c`.
+All staged file hashes matched the manifest. The installer and checksum were
+downloaded and verified both from the draft and anonymously after publication.
+GitHub Latest and the tag pointed to the tested revision. Controlled uninstall
+fixtures preserved their settings on Keep and removed them on Remove.
+Both installer and uninstaller runs returned zero in each case.
+
+A controlled English recording of
 63.57 seconds preserved all 165 normalized reference words on three local
 Large Turbo CUDA runs. This does not measure typical accuracy, Croatian speech
 or real microphone timing. An in-place upgrade of the local candidate preserved
 settings, history and existing recovery files. Registration, startup, shortcut
-registration and live paste reports were checked. The public package is rebuilt
-from the committed source, so its binary hashes can differ from the local build.
+registration and live paste reports were checked. The public package was rebuilt
+from the committed source. Its hashes differ from the earlier local candidate.
+The rebuilt DLL was checked directly with paths, commands and literal closing lines.
 
 The local recognition wait has a 30-second budget that includes waiting for the
 engine. Native work can take longer to release the decoder. Disk writes, the

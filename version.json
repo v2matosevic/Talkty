@@ -1,5 +1,5 @@
 {
-  "version": "1.5.0",
+  "version": "1.6.1",
   "download_url": "https://github.com/v2matosevic/Talkty/releases/latest",
-  "release_notes": "Clearer recording controls, output destination and searchable history. Removes copied-buffer pause polling and cancels obsolete early recognition sooner. Adds optional ADE draft delivery, requiring a compatible receiver, and safer command receipts. Upgrading keeps settings, history, recovery files, models and CUDA."
+  "release_notes": "Recording starts before the volume fade. Escape cancels recognition and prompt refinement. Enable hold-to-talk with Ctrl+Alt+Space, listen back and retry a failed recording, or copy the original wording before cleanup. Includes spelling corrections, safer auto-paste and less text in diagnostic logs. Local retry audio stays in memory until you quit or replace it."
 }

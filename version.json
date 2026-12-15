@@ -1,5 +1,5 @@
 {
   "version": "2.0.0",
   "download_url": "https://github.com/v2matosevic/Talkty/releases/latest",
-  "release_notes": "Talkty 2 for Windows is a native Rust rewrite. New features include searchable and starred history, private spelling learning, faster playback reduction and model switching, and a recording meter that follows the focused display. Version 2 installs separately. Quit Talkty 1 and disable its sign-in startup first. Use Setup and updates to import your settings and history. Choose Keep Data if you uninstall 1.x. Alt+W command mode is retired."
+  "release_notes": "Before upgrading, quit Talkty 1 and disable its sign-in startup. No uninstall is required. Back up the entire %APPDATA%\\Talkty folder before removing 1.x. Older uninstallers may remove it even if you choose Keep Data. Talkty 2 installs separately. Use Setup and updates to import. New features include searchable history, private spelling learning, faster playback reduction, local and cloud switching and a meter that follows the focused display. Alt+W command mode is retired."
 }

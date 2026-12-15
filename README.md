@@ -21,7 +21,7 @@ Press **Alt+Q**, speak, then press **Alt+Q** again. Talkty transcribes your voic
 
 Close the window to keep dictation available in the tray. Launch **Talkty** from Start to bring it back. Use **Settings → Quit** to exit.
 
-Upgrading from 1.x? Turn off its sign-in option and quit it first. Talkty 2 installs separately and can import settings, vocabulary and history. Read the [migration steps](docs/TALKTY-2.md#move-from-talkty-1) before removing the old app.
+> **Moving from 1.x?** Turn off the old startup option and quit it first. You can install Talkty 2 side by side. [Back up the full old profile](docs/MIGRATION-WINDOWS.md) before uninstalling any 1.x version. An older installation can remove that profile even when you choose to keep data.
 
 ## Everyday controls
 

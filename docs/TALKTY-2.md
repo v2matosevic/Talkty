@@ -23,13 +23,15 @@ The dashboard closes to the notification area. To exit, choose **Settings → Qu
 
 ## Move from Talkty 1
 
+**Read the [safe migration and backup guide](MIGRATION-WINDOWS.md) first.** On some upgraded 1.x installations, choosing to keep data did not protect the old profile.
+
 Talkty 2 has a separate installer and profile. It never silently uninstalls the original app. Only one copy should own the dictation shortcut.
 
 1. Disable startup in Talkty 1 and quit it from its tray menu. Finish or recover any memory-only recording before quitting.
 2. Install Talkty 2. Open **Settings → Setup and updates → Import Talkty 1** if you want to bring over settings, protected cloud credentials, vocabulary, retained history and saved recordings. Read the confirmation. It can replace matching preferences.
 3. Check **Recording** and choose your microphone and shortcut. The default shortcut is **Alt+Q**. The old device number, command shortcut and integrations are not migrated.
 4. Select a model, dictate in a disposable text field, then confirm **History** and **To retry**. Models still in `%APPDATA%\Talkty\Models` can be reused. A configured custom model directory takes precedence.
-5. You can uninstall Talkty 1 from Windows Installed apps once you are satisfied. Choose **No** if its uninstaller asks whether to remove data. Removing the old data can remove models Talkty 2 still uses. Keep the old profile or copy the model files into `%APPDATA%\Talkty2\Models` first.
+5. Removing Talkty 1 is optional. Before doing so, make a verified backup outside both profile directories. Copy any models that Talkty 2 still uses. Decline removal of data, then verify the old profile again. Do not rely on the prompt alone.
 
 The previous [1.6.1 installer and source](https://github.com/v2matosevic/Talkty/releases/tag/v1.6.1) remain available. Talkty 2 does not register Alt+W or run voice commands.
 

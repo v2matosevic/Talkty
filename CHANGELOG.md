@@ -8,6 +8,8 @@ No additional changes.
 
 ## [2.0.0] - 2026-12-15
 
+Read the [migration warning](docs/MIGRATION-WINDOWS.md) before removing an older Windows installation. Uninstalling version 1 is optional.
+
 - Replace the active Windows client with a native Rust app. Keep the 1.x release and its profile separate. Add an optional importer and per-user Setup with Start menu, desktop and sign-in options.
 - Open the model picker on first use and searchable History on a configured installation. Pin transcripts, copy the original and save spelling corrections.
 - Keep the microphone display on an independent rendering thread. Follow the active monitor, reduce playback at Start and respect manual volume changes.

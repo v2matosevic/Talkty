@@ -95,6 +95,10 @@ which can include plain-text history or older logs, is separate. Earlier
 versions may keep data in %APPDATA%\Talkty. Copied preferences and custom
 model directories can still refer to that location.
 
+An older Talkty 1.x uninstall can remove its profile even if the answer
+to data removal was No. Make and verify a private backup before uninstalling
+1.x. An uninstall is optional when installing version 2.
+
 Uninstalling Talkty 2 keeps its profile and downloaded models. To remove
 retained information, first quit Talkty and check for data or model files
 you want to keep. Windows, backups and other applications can retain

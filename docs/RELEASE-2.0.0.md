@@ -6,7 +6,7 @@ Talkty 2 is a native Rust rewrite for Windows 10 and 11 x64. Press **Alt+Q** onc
 
 Download `TalktySetup-2.0.0.exe` and `TalktySetup-2.0.0.sha256` from the [GitHub release](https://github.com/v2matosevic/Talkty/releases/tag/v2.0.0). The installer is unsigned. Compare the SHA-256 digest before running it. Setup installs per user, creates a Start menu entry and offers optional sign-in startup and a desktop shortcut. It checks for the Microsoft Visual C++ x64 runtime.
 
-If you use Talkty 1, turn off its sign-in startup and quit it first. Version 2 has a separate profile. You can import the old settings and history from **Setup and updates**. Keep the old data when uninstalling version 1 if you still need recordings or downloaded models. [Installation and migration guide](TALKTY-2.md)
+If you use Talkty 1, turn off its sign-in startup and quit it first. Version 2 has a separate profile. You can import the old settings and history from **Setup and updates**. Uninstallation is optional. [Back up and verify the entire old profile](MIGRATION-WINDOWS.md) before removing 1.x. Earlier upgrade chains may still delete it even if you choose to keep your data. [Installation and migration guide](TALKTY-2.md)
 
 ## Changes since 1.6.1
 

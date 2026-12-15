@@ -2,6 +2,8 @@
 
 # Windows release guide
 
+For 1.x maintenance, [review profile backup and older uninstall logs](../docs/MIGRATION-WINDOWS.md). A clean fixture alone does not cover upgrades that retained older uninstall actions. Always test an in-place upgrade from an installer with the old unconditional deletion as well.
+
 The supported installer is Inno Setup: `TalktySetup.iss`. The source is MIT-licensed.
 MSIX files in this directory are experimental and are not the verified release path.
 

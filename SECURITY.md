@@ -1,23 +1,17 @@
 # Security policy
 
-## How Talkty handles your data
+The active Windows line is Talkty 2.x. The [1.6.1 release](https://github.com/v2matosevic/Talkty/releases/tag/v1.6.1) preserves the older Windows application and its source.
 
-- Local transcription runs entirely on your device. Audio is held in memory only
-  for as long as it takes to transcribe, then discarded. It is never written to
-  disk and never sent anywhere.
-- Cloud transcription and Prompting are off by default. When you turn them on, the
-  relevant audio or text is sent to OpenRouter for that single request, and nothing
-  else.
-- Your OpenRouter API key is encrypted at rest with the Windows Data Protection API
-  (DPAPI), scoped to your user account. It is never stored in plain text and never
-  leaves your machine except as the standard Authorization header on requests you
-  initiate.
-- There is no telemetry, no analytics, and no account.
+## Report privately
 
-## Reporting a vulnerability
+Email **matosevic.markom@gmail.com** with the affected version, Windows version, impact and minimal steps using synthetic input. Please do not disclose an unpatched vulnerability in a public issue. Never attach credentials, actual speech, a user profile or unredacted history.
 
-If you find a security issue, please do not open a public issue. Email
-**matosevic.markom@gmail.com** with the details and steps to reproduce. You will get
-a response within a few days, and credit in the release notes if you would like it.
+## Trust boundaries
 
-Please give a reasonable amount of time for a fix before any public disclosure.
+- Download releases from [the official repository](https://github.com/v2matosevic/Talkty/releases). Compare the published checksum. The checksum checks file integrity. The Windows installer is unsigned.
+- Local recognition uses an isolated worker process and inherited pipes. The worker runs with the same user privileges as the app. It shares the user's trust boundary.
+- Windows current-user protection covers history, saved credentials, cloud recovery recordings and review data. Explicit vocabulary and ordinary settings remain readable. Protect your Windows account and backups.
+- OpenRouter and its providers receive cloud speech or text when the corresponding features are enabled. Pause recognition, retries and optional checks can cause more than one paid request.
+- Clipboard software and destination applications may retain dictated text. Do not elevate Talkty to work around an application that blocks automatic delivery.
+
+Read the [privacy policy](PRIVACY_POLICY.txt) for data handling, retention and removal.

@@ -6,11 +6,11 @@
 
 ## How it was tested
 
-<!-- Did you run it? `dotnet test`? Tried it in a real app? Say so. -->
+<!-- Which automated tests, devices, models and native screens did you check? Say so. -->
 
 ## Checklist
 
-- [ ] Builds locally (`dotnet build`)
-- [ ] Tests pass (`dotnet test`)
+- [ ] Rust formatting and strict Clippy passed
+- [ ] Relevant workspace tests and native workflow checks passed
 - [ ] No new always-on network calls (local-first stays the default)
 - [ ] Updated docs or CHANGELOG if the change is user-facing

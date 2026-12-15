@@ -1,3 +1,5 @@
+> This document covers the archived .NET 1.x application. For the current Rust workspace, see the [Windows architecture and build guide](../talkty2/README.md).
+
 # Talkty architecture
 
 A tour of how the app is put together, for contributors. User-facing docs live in the

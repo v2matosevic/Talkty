@@ -2,9 +2,9 @@
 ; Built with Inno Setup 6
 
 #define MyAppName "Talkty"
-; Version string is centralised in ..\version.txt (single source of truth).
+; Version string is centralised in legacy-version.txt (single source of truth).
 ; Directory.Build.props reads the same file so the C# assembly stays in sync.
-#define VersionFile FileOpen(SourcePath + "\..\version.txt")
+#define VersionFile FileOpen(SourcePath + "\legacy-version.txt")
 #define MyAppVersion Trim(FileRead(VersionFile))
 #expr FileClose(VersionFile)
 #define MyAppPublisher "Version2"

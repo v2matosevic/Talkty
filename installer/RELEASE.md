@@ -1,3 +1,5 @@
+> Archived 1.x build procedure. Do not use this script or update the public feed for a 1.x build. Use the [Rust release procedure](../talkty2/README.md#release-procedure) for current Windows releases.
+
 # Windows release guide
 
 The supported installer is Inno Setup: `TalktySetup.iss`. The source is MIT-licensed.
@@ -5,7 +7,7 @@ MSIX files in this directory are experimental and are not the verified release p
 
 ## Prepare source
 
-1. Set the intended version in root `version.txt`. `Directory.Build.props` and the
+1. Set the intended version in `installer/legacy-version.txt`. `Directory.Build.props` and the
    Inno script read it; do not duplicate assembly versions in the app project.
 2. Document all changes since the previous public tag, optional external services,
    privacy/cost implications, and measured limits in `docs/RELEASE-<version>.md`.

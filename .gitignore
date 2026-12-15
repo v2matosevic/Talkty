@@ -63,3 +63,6 @@ CLAUDE.md
 
 # Scratch publish/build output from agent sessions
 .tmp/
+
+# Rust build output when --target-dir targets the repository root
+/target/

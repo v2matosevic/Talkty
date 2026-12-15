@@ -1,106 +1,102 @@
-Talkty Privacy Policy
-=====================
+Talkty for Windows 2.0
+======================
 
-Last updated: 12 December 2026
+Updated 15 December 2026
 
-Version2 operates Talkty. This document describes the data used by the Windows
-application and distinguishes local dictation from optional connected features.
+Version2 publishes Talkty. Contact office@version2.hr for privacy questions.
+The source is available at https://github.com/v2matosevic/Talkty.
 
-Contact: office@version2.hr
-Website: https://version2.hr
-Source and releases: https://github.com/v2matosevic/Talkty
+Local dictation
+----------------
 
+Talkty opens the selected microphone for a recording or a microphone test.
+With local recognition, the app passes audio in memory to a worker on the
+same PC. Local recognition itself does not send audio or text to a model
+provider. The separate Prompting feature can send the recognized text if
+you enable it. A local recording that fails or returns very little text can
+remain in memory for recovery. Closing Talkty discards memory-only retries.
+Changing models cannot send a memory-only retry to a cloud speech model.
 
-1. LOCAL DICTATION
-------------------
+Talkty uses Windows focus, process and clipboard information to decide
+where to deliver a result. It can paste at the cursor, copy to the clipboard
+or keep a result only in History. Clipboard managers, Windows and the
+receiving application can retain text. Automatic paste requests exclusion
+from Windows clipboard history and sync. Manual Copy uses normal clipboard
+behavior. Optional clipboard restoration covers text only.
 
-Local speech recognition runs on your PC. Microphone audio is held in memory
-during recording and processed by the selected local model. Local dictation does
-not send audio or transcript text to a model provider. Model downloads and update
-checks use the internet; the core local recognition path works offline.
+If you enable playback reduction, Talkty reads and temporarily adjusts
+the Windows playback level. It does not record your system audio.
 
-If local recognition fails or returns very little text, Talkty can keep the
-most recent such recording in memory for replay and retry. A successful retry
-with a normal result, Discard, replacement by another such take or closing
-Talkty clears that retry entry. Selecting a cloud model does not upload it.
+Cloud speech and optional rewriting
+------------------------------------
 
-Completed text is kept in local transcription history. History can also include
-the recognizer's original wording before cleanup or a correction. Depending on your output
-settings, Talkty copies it to the Windows clipboard, pastes it into the selected
-application, or keeps it in history only. Those applications and the Windows
-clipboard have their own handling of the text after delivery.
+Configured cloud speech can check the public OpenRouter model list when
+you select a model, start Talkty or start a later take. The check carries
+no speech, API key, selected model or vocabulary. Browsing the cloud list
+while using a local model does not itself send this request.
 
+Cloud transcription sends recordings, the model selection, language and
+applicable explicit spelling hints to OpenRouter and its providers using
+your account. A retry or a configured backup can send the audio again.
+Optional early recognition can submit speech before Stop. Cancelling
+cannot retract submitted data or reverse provider charges.
 
-2. OPTIONAL CLOUD FEATURES
--------------------------
+Prompting sends transcript text for rewriting. Optional planning and
+fidelity checks can share additional input or output text with a decision
+model. These calls may be charged independently. Check the terms of
+OpenRouter and your selected providers before using private material.
 
-Selecting a cloud transcription model sends the recording and applicable
-language/vocabulary hints to OpenRouter and its model providers. Prompting sends
-transcript text for rewriting. Optional prompt planning and fidelity checks can
-send transcript/prompt text to a decision model. These features use your configured
-OpenRouter key and can cost per request. Provider data handling is governed by
-the services you choose, rather than by the local-recognition behavior above.
+For recovery, cloud audio is encrypted locally in blocks. A successfully
+saved transcript normally retires its recovery copy. Failed or flagged
+takes and recoverable parts of interrupted recordings can persist until
+you resolve or discard them.
 
-With transcription during pauses enabled, the selected cloud model can receive
-audio before you press Stop. An early request may already have been accepted and
-billed when you cancel or continue speaking. Cancelling the local request does
-not retract data already received by the provider.
+Local storage
+-------------
 
-Cloud recordings are saved locally at Stop using Windows current-user encryption
-for recovery. They are removed after successful history saving or when you choose
-Discard. A failed take can remain recoverable across app restarts. Early in-flight
-audio is not a persistent recovery copy.
+Talkty 2 stores its profile under %APPDATA%\Talkty2. History can contain
+the original recognition, processed text, model name, timestamps, delivery
+indicators, timing counters and repeated spelling observations. Talkty
+keeps up to 50 ordinary results plus starred items. You can remove a result
+or clear unpinned history in General settings.
 
+The Windows Data Protection API protects saved credentials, history,
+cloud recovery files, pending drafts, review data and suppressed learning
+preferences for your user account. Other settings, explicit vocabulary
+and replacements are ordinary JSON. Protect your Windows account and
+backups. Other software running as you may be able to access the data.
 
-3. OPTIONAL LOCAL INTEGRATIONS
------------------------------
+The optional local spelling learner uses patterns in recent retained
+dictations. It does not monitor edits in other apps or upload its learned
+word list as recognition hints. You can pause it or remove a spelling.
 
-Command mode sends the transcript and captured foreground-window information,
-including the window title, to a separately configured service on this PC. The
-service owns execution and any further network access. It is not bundled with
-Talkty. Uncertain execution is not automatically repeated.
+The local --timings command reads recent encrypted history and prints
+timestamps, known model identifiers and timing data without transcripts.
+It does not upload the output. Review it before sharing.
 
-Direct ADE dictation shares the complete output with the local workspace/agent
-draft you explicitly select. The destination is frozen when recording starts.
-Talkty stages the instruction without automatically sending an agent turn. ADE
-owns accepted draft data; the selected agent/provider can receive it when you send
-the draft. Unverified handoffs are saved in Talkty's local CaptureOutbox using
-Windows current-user encryption until a verified retry or discard.
+Other connections
+-----------------
 
+Model downloads, optional acceleration downloads and manual update checks
+contact their download hosts, including GitHub and Hugging Face. As with
+other network requests, those hosts can observe connection information.
+Talkty does not operate a usage analytics or advertising service.
 
-4. LOCAL STORAGE AND DIAGNOSTICS
--------------------------------
+Optional ADE draft delivery shares the selected output with a compatible
+local receiver. The app stages a draft for review. The receiving software
+controls any later submission or external processing.
 
-Settings, history, diagnostic logs, models and recovery files are under
-%APPDATA%\Talkty\. Routine recognition logs record timings and text lengths.
-Logs can include application details and error information. Earlier versions
-also logged dictated text. Upgrading leaves existing logs in place.
-History and logs are ordinary local files, not encrypted recordings.
-OpenRouter credentials and uncertain recovery/capture payloads use Windows DPAPI
-encryption tied to the current user.
+Upgrades and removal
+--------------------
 
-Talkty does not send analytics, advertising or telemetry. Model downloads and
-update checks contact the configured download hosts and GitHub; like other HTTP
-requests they expose connection information to the receiving host.
+Import from Talkty 1 is optional. It can copy older settings, vocabulary,
+saved credentials, retained history and saved recordings. The old profile,
+which can include plain-text history or older logs, is separate. Earlier
+versions may keep data in %APPDATA%\Talkty. Copied preferences and custom
+model directories can still refer to that location.
 
-
-5. CONTROL AND REMOVAL
----------------------
-
-You can select local recognition, disable connected features, clear transcription
-history, and discard recoverable recordings or capture handoffs. Clearing history
-does not erase diagnostic logs or data already shared with another application or
-provider. The uninstaller asks whether to remove user data and defaults to keeping
-it. You can remove remaining Talkty files in your user-profile directory when the
-application is closed.
-
-This document does not guarantee security or the behavior of third-party services.
-Keep your operating system and security software updated and choose output
-destinations and cloud providers according to the data you intend to dictate.
-
-
-6. CHANGES AND CONTACT
----------------------
-
-Changes are recorded in the update date above and the release documentation.
-For questions about Talkty, contact office@version2.hr.
+Uninstalling Talkty 2 keeps its profile and downloaded models. To remove
+retained information, first quit Talkty and check for data or model files
+you want to keep. Windows, backups and other applications can retain
+separate copies. Local deletion does not remove requests already received
+by a provider.

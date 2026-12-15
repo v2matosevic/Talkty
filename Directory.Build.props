@@ -1,14 +1,8 @@
 <Project>
-  <!--
-    Single source of truth for the Talkty version — version.txt at repo root.
-
-    Propagates to:
-      - Talkty.App.csproj        (automatic via MSBuild inheritance of <Version>)
-      - installer/TalktySetup.iss (Inno reads version.txt at preprocess time)
-      - version.json              (STILL MANUAL — keep this file in sync at release time)
-  -->
+  <!-- The archived .NET application stays at its last 1.x version.
+       The current Rust application is versioned by talkty2/Cargo.toml. -->
   <PropertyGroup>
-    <TalktyVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)version.txt').Trim())</TalktyVersion>
+    <TalktyVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)installer/legacy-version.txt').Trim())</TalktyVersion>
     <Version>$(TalktyVersion)</Version>
     <AssemblyVersion>$(TalktyVersion).0</AssemblyVersion>
     <FileVersion>$(TalktyVersion).0</FileVersion>

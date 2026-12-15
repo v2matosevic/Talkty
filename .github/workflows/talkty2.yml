@@ -1,0 +1,57 @@
+name: Talkty 2
+on:
+  push:
+    paths:
+      - 'talkty2/**'
+      - 'version.txt'
+      - 'version.json'
+      - 'THIRD_PARTY_LICENSES'
+      - 'Talkty.App/Resources/tray.ico'
+      - '.github/workflows/talkty2.yml'
+  pull_request:
+    paths:
+      - 'talkty2/**'
+      - 'version.txt'
+      - 'version.json'
+      - 'THIRD_PARTY_LICENSES'
+      - 'Talkty.App/Resources/tray.ico'
+      - '.github/workflows/talkty2.yml'
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: talkty2
+jobs:
+  portable:
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up tested Rust toolchain
+        run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt,clippy --no-self-update
+      - run: cargo +1.94.0 test --locked -p talkty-core
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up tested Rust toolchain
+        run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt,clippy --no-self-update
+      - run: cargo +1.94.0 fmt --all --check
+      - run: cargo +1.94.0 clippy --locked --all-targets --workspace -- -D warnings
+      - run: cargo +1.94.0 test --locked --workspace
+      - run: cargo +1.94.0 build --locked --release --bin talkty
+      - name: Package from pinned NuGet libraries
+        shell: pwsh
+        env:
+          RUSTUP_TOOLCHAIN: '1.94.0'
+        run: ./package.ps1
+      - name: Exercise Windows controls without a microphone or paid provider
+        shell: pwsh
+        run: |
+          & ./dist/Talkty2/Talkty.exe --verify-ui evidence/ui | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "Window checks failed" }
+          if (!(Test-Path evidence/ui/audio.png)) { throw "Missing native render" }
+          if (!(Test-Path evidence/ui/first-run.png)) { throw "Missing initial model picker" }
+          if (!(Test-Path dist/Talkty2.payload.json)) { throw "Missing runtime manifest" }

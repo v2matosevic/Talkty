@@ -1,0 +1,90 @@
+[
+  {
+    "package": "whisper.net.runtime",
+    "version": "1.9.0",
+    "sha256": "4c539ce10571f84a9012c27ccd05017dd89a929eccf44c2688eed5d0d84a9412",
+    "files": [
+      {
+        "member": "build/win-x64/ggml-base-whisper.dll",
+        "path": "runtimes/win-x64/ggml-base-whisper.dll",
+        "sha256": "49db5887b550feb27f06043b101a833cf8633da5bd8d8922dc898eaccd2d17bb"
+      },
+      {
+        "member": "build/win-x64/ggml-cpu-whisper.dll",
+        "path": "runtimes/win-x64/ggml-cpu-whisper.dll",
+        "sha256": "e520b5d988e63a238e63b2398cf05b7811ad9d64c30d297a6ba0924ab4100097"
+      },
+      {
+        "member": "build/win-x64/ggml-whisper.dll",
+        "path": "runtimes/win-x64/ggml-whisper.dll",
+        "sha256": "102c4f62b20e68c512ab638966fef28be2f03d04b2d8f625551c213ae5dc0e92"
+      },
+      {
+        "member": "build/win-x64/whisper.dll",
+        "path": "runtimes/win-x64/whisper.dll",
+        "sha256": "cbf76b398336c057457692595cdf1cab7011c97dc22216d7de56a5256f3fcb35"
+      }
+    ]
+  },
+  {
+    "package": "whisper.net.runtime.vulkan",
+    "version": "1.9.0",
+    "sha256": "29089515585e7dc7c7050e9a7ae69507ade3a306d055b8c5035eb7026d18c952",
+    "files": [
+      {
+        "member": "build/win-x64/ggml-base-whisper.dll",
+        "path": "runtimes/vulkan/win-x64/ggml-base-whisper.dll",
+        "sha256": "d45f474bb3840ab5fae079ebede9150b174d5c592478400fecaad778b4e5c6ce"
+      },
+      {
+        "member": "build/win-x64/ggml-cpu-whisper.dll",
+        "path": "runtimes/vulkan/win-x64/ggml-cpu-whisper.dll",
+        "sha256": "7d6a8a6eb0a2e2c6ccfd2975fa711ef7e937c3a30d8f10c93f4b1b5de52f666f"
+      },
+      {
+        "member": "build/win-x64/ggml-vulkan-whisper.dll",
+        "path": "runtimes/vulkan/win-x64/ggml-vulkan-whisper.dll",
+        "sha256": "e0d414158fe8d74680cbf40b0dd30ceafd382e884554bebecbf3f1aa4740ec25"
+      },
+      {
+        "member": "build/win-x64/ggml-whisper.dll",
+        "path": "runtimes/vulkan/win-x64/ggml-whisper.dll",
+        "sha256": "73c7d940c3bf1d5b91924a82a41756fdc2b4306adb398ef0a428eb8ba7a4b16e"
+      },
+      {
+        "member": "build/win-x64/whisper.dll",
+        "path": "runtimes/vulkan/win-x64/whisper.dll",
+        "sha256": "548ef135266450805cb951af55c91fecbb21045ead1c1a9dd470b7eecfb5276d"
+      }
+    ]
+  },
+  {
+    "package": "concentus.native.netcore",
+    "version": "1.5.2",
+    "sha256": "08833c7d79c0b7b701d853660b3a238c649cd480b1b6832b2e54d2e3c8951f48",
+    "files": [
+      {
+        "member": "runtimes/win-x64/native/opus.dll",
+        "path": "opus.dll",
+        "sha256": "9827076182c7e0a22d42468b03b01225634bba8ebe44ffe880a5ac005f2209a9"
+      }
+    ]
+  },
+  {
+    "package": "org.k2fsa.sherpa.onnx.runtime.win-x64",
+    "version": "1.10.31",
+    "sha256": "110d32acd720413f2379b939d06efc91dacae77414657528df93b7008ef1568b",
+    "files": [
+      {
+        "member": "runtimes/win-x64/native/onnxruntime.dll",
+        "path": "onnxruntime.dll",
+        "sha256": "b9dba35ec85d49c0186332c19a01601ae598ede701b79dcc70de50d4dba36fa6"
+      },
+      {
+        "member": "runtimes/win-x64/native/sherpa-onnx-c-api.dll",
+        "path": "sherpa-onnx-c-api.dll",
+        "sha256": "fce16eebf5f0c31861ace9e8919fe7d2169091fb783f5e755f8c3a6232d5b1c7"
+      }
+    ]
+  }
+]

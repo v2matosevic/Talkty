@@ -1,0 +1,32 @@
+[workspace]
+members = ["core", "engine", "windows"]
+resolver = "2"
+
+[workspace.package]
+version = "2.0.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.94"
+
+[workspace.dependencies]
+anyhow = "1"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+libloading = "0.8"
+talkty-core = { path = "core" }
+talkty-engine = { path = "engine" }
+tempfile = "3"
+zeroize = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-native-roots", "http2"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "symbols"
+codegen-units = 1
+
+[profile.dev]
+debug = 1

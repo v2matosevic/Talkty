@@ -11,7 +11,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
-$version = (Get-Content -LiteralPath (Join-Path $repoRoot 'version.txt') -Raw).Trim()
+$version = (Get-Content -LiteralPath (Join-Path $repoRoot 'installer/legacy-version.txt') -Raw).Trim()
 $outputRoot = Join-Path $PSScriptRoot 'output'
 New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null
 if (-not $PublishDirectory) { $PublishDirectory = Join-Path $outputRoot "release-$version" }

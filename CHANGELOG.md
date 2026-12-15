@@ -6,6 +6,17 @@ User-facing changes, newest first. Dates are when the work landed.
 
 No additional changes.
 
+## [2.0.0] - 2026-12-15
+
+- Replace the active Windows client with a native Rust app. Keep the 1.x release and its profile separate. Add an optional importer and per-user Setup with Start menu, desktop and sign-in options.
+- Open the model picker on first use and searchable History on a configured installation. Pin transcripts, copy the original and save spelling corrections.
+- Keep the microphone display on an independent rendering thread. Follow the active monitor, reduce playback at Start and respect manual volume changes.
+- Show model preparation and recognition times separately. Keep the local worker available for 90 seconds after a switch to cloud.
+- Protect history and recovery data with Windows current-user encryption. Add local capitalization learning and common replacement rules across engines.
+- Retire the Alt+W voice command mode. Keep optional local draft delivery separate.
+
+See the [Windows 2.0.0 release notes](docs/RELEASE-2.0.0.md).
+
 ## [1.6.1] - 2026-12-12
 
 This Windows release includes the changes from the local 1.6.0 build.

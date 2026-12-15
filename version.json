@@ -1,5 +1,5 @@
 {
-  "version": "1.6.1",
+  "version": "2.0.0",
   "download_url": "https://github.com/v2matosevic/Talkty/releases/latest",
-  "release_notes": "Recording starts before the volume fade. Escape cancels recognition and prompt refinement. Enable hold-to-talk with Ctrl+Alt+Space, listen back and retry a failed recording, or copy the original wording before cleanup. Includes spelling corrections, safer auto-paste and less text in diagnostic logs. Local retry audio stays in memory until you quit or replace it."
+  "release_notes": "Talkty 2 for Windows is a native Rust rewrite. New features include searchable and starred history, private spelling learning, faster playback reduction and model switching, and a recording meter that follows the focused display. Version 2 installs separately. Quit Talkty 1 and disable its sign-in startup first. Use Setup and updates to import your settings and history. Choose Keep Data if you uninstall 1.x. Alt+W command mode is retired."
 }

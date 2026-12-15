@@ -6,7 +6,7 @@
 
 Press **Alt+Q**, speak, then press **Alt+Q** again. Talkty transcribes your voice and pastes the result at the cursor. Local dictation runs offline after a one-time model download. You can also use a cloud model with your own OpenRouter key.
 
-**[Download for Windows x64](https://github.com/v2matosevic/Talkty/releases/latest)** · [Quick start](docs/TALKTY-2.md) · [Build from source](talkty2/README.md) · [macOS project](https://github.com/v2matosevic/talkty-mac)
+**[Download 2.0.0 for Windows x64](https://github.com/v2matosevic/Talkty/releases/download/v2.0.0/TalktySetup-2.0.0.exe)** · [SHA-256](https://github.com/v2matosevic/Talkty/releases/download/v2.0.0/TalktySetup-2.0.0.sha256) · [Quick start](docs/TALKTY-2.md) · [Build from source](talkty2/README.md) · [macOS project](https://github.com/v2matosevic/talkty-mac)
 
 <p>
   <img src="docs/windows/history.png" width="46%" alt="Searchable history with starred transcripts and copy actions">

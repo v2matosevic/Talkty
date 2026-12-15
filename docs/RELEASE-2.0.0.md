@@ -25,3 +25,11 @@ Local speech is the default. Cloud transcription, retries, prompting and optiona
 The standard installer includes CPU and Vulkan backends. CUDA is a separate download under **Settings → Speed**. Cold model startup, device scheduling and provider response times vary. Auto-paste cannot verify every receiving application. If a target is ambiguous, check History. A memory-only recovery is lost on exit.
 
 See [verification and timing notes](../talkty2/MEASUREMENTS.md), [privacy](../PRIVACY_POLICY.txt) and the [build guide](../talkty2/README.md).
+
+## Release record
+
+Published on 15 December 2026 at 18:47 UTC. The [v2.0.0 tag](https://github.com/v2matosevic/Talkty/tree/v2.0.0) points to [e58beb2](https://github.com/v2matosevic/Talkty/commit/e58beb22fef678118ee1e1a305b2e1cf2030e9b0). [Rust CI](https://github.com/v2matosevic/Talkty/actions/runs/49617923103) passed on Windows and for the portable core on macOS and Linux. [Legacy CI](https://github.com/v2matosevic/Talkty/actions/runs/49617923122) also passed.
+
+The [Windows installer](https://github.com/v2matosevic/Talkty/releases/download/v2.0.0/TalktySetup-2.0.0.exe) is 12,794,754 bytes. Its [SHA-256](https://github.com/v2matosevic/Talkty/releases/download/v2.0.0/TalktySetup-2.0.0.sha256) is `fe6af2f5ec935059adb38a4bf1b07c4ece5decc1c2862e665d54c28f20183faa`. Both assets were downloaded again from the draft and the public release. The downloaded files matched the local originals.
+
+The installer returned zero on an existing Windows user account. All 21 installed files matched their build manifest. Windows Explorer launched the sign-in command in the tray. Both the desktop and Start menu shortcuts reopened the existing process. CUDA, the recording shortcut, encrypted storage access and the retained user profile were checked. This was an installation on an existing machine, without rebooting or performing a fresh Windows installation.

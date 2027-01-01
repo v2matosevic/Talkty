@@ -6,7 +6,7 @@
 
 Press **Alt+Q**, speak, then press **Alt+Q** again. Talkty transcribes your voice and pastes the result at the cursor. Local dictation runs offline after a one-time model download. You can also use a cloud model with your own OpenRouter key.
 
-**[Download 2.0.0 for Windows x64](https://github.com/v2matosevic/Talkty/releases/download/v2.0.0/TalktySetup-2.0.0.exe)** · [SHA-256](https://github.com/v2matosevic/Talkty/releases/download/v2.0.0/TalktySetup-2.0.0.sha256) · [Quick start](docs/TALKTY-2.md) · [Build from source](talkty2/README.md) · [macOS project](https://github.com/v2matosevic/talkty-mac)
+**[Download 2.0.1 for Windows x64](https://github.com/v2matosevic/Talkty/releases/download/v2.0.1/TalktySetup-2.0.1.exe)** · [SHA-256](https://github.com/v2matosevic/Talkty/releases/download/v2.0.1/TalktySetup-2.0.1.sha256) · [Quick start](docs/TALKTY-2.md) · [Build from source](talkty2/README.md) · [macOS project](https://github.com/v2matosevic/talkty-mac)
 
 <p>
   <img src="docs/windows/history.png" width="46%" alt="Searchable history with starred transcripts and copy actions">
@@ -46,4 +46,4 @@ Talkty stores history, recovery audio and saved tokens using Windows current-use
 
 The current Windows implementation is in [talkty2](talkty2). Its Rust workspace separates the portable text and audio rules, speech engines and Windows desktop integration. The [1.6.1 release](https://github.com/v2matosevic/Talkty/releases/tag/v1.6.1) preserves the earlier .NET application. The root solution and original installer directory are for that version.
 
-[Release notes](docs/RELEASE-2.0.0.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE) · [Third-party notices](talkty2/NOTICE.md)
+[Release notes](docs/RELEASE-2.0.1.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE) · [Third-party notices](talkty2/NOTICE.md)

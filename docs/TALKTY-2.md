@@ -14,8 +14,8 @@
 To compare the installer with the release checksum, run this from the download directory in PowerShell. Use matching file names for other versions.
 
 ```powershell
-$expected = (Get-Content .\TalktySetup-2.0.0.sha256 -Raw).Trim().Split(' ')[0]
-$actual = (Get-FileHash .\TalktySetup-2.0.0.exe -Algorithm SHA256).Hash
+$expected = (Get-Content .\TalktySetup-2.0.1.sha256 -Raw).Trim().Split(' ')[0]
+$actual = (Get-FileHash .\TalktySetup-2.0.1.exe -Algorithm SHA256).Hash
 if ($actual -ne $expected) { throw 'Checksum mismatch' }
 ```
 
@@ -57,7 +57,7 @@ Put the caret where you want the result. Press **Alt+Q**, speak, then press it a
 | Small English models | English on a smaller machine | Choose an English-only model in the picker |
 | MAI 2, MAI 2.5 and other cloud models | Hosted speech recognition | Internet, an OpenRouter key and provider access |
 
-**Settings → Speed** controls local acceleration. Auto tries available accelerated backends before CPU. Install the optional CUDA pack there if you use a compatible NVIDIA card. A supported Vulkan driver can accelerate the standard installation. The badge shows the loaded backend. **Faster finish** allows local work during pauses. **Careful mode** can increase processing time.
+**Settings → Speed** controls local acceleration. Auto tries available accelerated backends before CPU. Install the optional CUDA pack there if you use a compatible NVIDIA card. A supported Vulkan driver can accelerate the standard installation. The badge shows the loaded backend. **Faster finish** allows local work during pauses. With Turbo Q5 and Careful mode off, Talkty also processes continuous speech in overlapping sections. If the words at a join are ambiguous, it transcribes the recording again locally. Turn off Faster finish for a single pass after Stop. **Careful mode** can increase processing time.
 
 You can start speaking while **Loading** or **Connecting** is visible. The active recording keeps the settings it started with. A model change waits until the take finishes. For up to 90 seconds after switching to cloud, the previously loaded local worker can be reused with the same configuration. Idle unloading is separate.
 

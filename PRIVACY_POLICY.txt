@@ -1,13 +1,17 @@
 Talkty for Windows 2.0
 ======================
 
-Updated 15 December 2026
+Updated 1 January 2027
 
 Version2 publishes Talkty. Contact office@version2.hr for privacy questions.
 The source is available at https://github.com/v2matosevic/Talkty.
 
 Local dictation
 ----------------
+
+With Faster finish enabled, Turbo Q5 can process parts of your recording
+while you speak. Audio and intermediate results stay in memory on this PC
+during local recognition. An uncertain join can trigger a full local pass.
 
 Talkty opens the selected microphone for a recording or a microphone test.
 With local recognition, the app passes audio in memory to a worker on the

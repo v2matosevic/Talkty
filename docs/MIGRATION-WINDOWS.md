@@ -4,6 +4,10 @@
 
 > **Data warning.** On a machine upgraded through several 1.x versions, the old uninstaller recorded **No** to removing user data and still removed the original profile directory. Do not rely on that prompt alone.
 
+## Updating from Talkty 2.0.0
+
+Resolve any recordings marked memory only in To retry before quitting. Run the 2.0.1 installer over the existing installation. Keep your models, settings and history. No import is needed.
+
 ## Before uninstalling anything
 
 1. Save any memory-only retry you need. Disable launch at sign-in in Talkty 1 and quit from its tray menu.

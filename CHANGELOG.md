@@ -6,6 +6,12 @@ User-facing changes, newest first. Dates are when the work landed.
 
 No additional changes.
 
+## [2.0.1] - 2027-01-01
+
+- Turbo Q5 can transcribe completed phrases while you speak and overlap continuous speech. Automatic language detection stays available.
+- Talkty retries the full recording locally when it cannot match the overlap confidently. Short dictations may take about the same time.
+- Local English and automatic recognition give extra weight to technical names when vocabulary is enabled.
+
 ## [2.0.0] - 2026-12-15
 
 Read the [migration warning](docs/MIGRATION-WINDOWS.md) before removing an older Windows installation. Uninstalling version 1 is optional.

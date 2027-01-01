@@ -1,3 +1,4 @@
+mod stream;
 use crate::{
     capture, protect,
     store::{self, Entry, Journal, Location, Meta, Retry},
@@ -35,6 +36,7 @@ pub enum Input {
     Mic(Option<capture::playback::Lease>),
     Retry(Retry),
     Fixture(Vec<i16>),
+    PacedFixture(Vec<i16>),
     Test,
 }
 #[derive(Clone)]
@@ -84,6 +86,7 @@ type Early = Candidate<mpsc::Receiver<Result<Recognition>>>;
 struct Take {
     samples: Vec<i16>,
     early: Option<Early>,
+    stream: stream::Stream,
     retry: Option<Retry>,
     replay: bool,
     gap: bool,
@@ -96,6 +99,27 @@ impl Drop for Take {
         }
     }
 }
+fn streaming(s: &Settings) -> bool {
+    s.early && !s.beam && s.model == Model::TurboLite
+}
+
+fn decoder_prompt(s: &Settings) -> String {
+    let mut prompt = s.prompt();
+    if s.model == Model::TurboLite && s.vocabulary && matches!(s.language.as_str(), "en" | "auto") {
+        for name in ["Hephaestus", "Talkty", "PostgreSQL", "SwiftUI", "Hetzner"] {
+            if !prompt.split(", ").any(|t| t.eq_ignore_ascii_case(name))
+                && prompt.chars().count() + name.len() + 2 <= 200
+            {
+                if !prompt.is_empty() {
+                    prompt.push_str(", ")
+                }
+                prompt.push_str(name);
+            }
+        }
+    }
+    prompt
+}
+
 impl Host {
     pub fn new(dir: PathBuf, root: PathBuf) -> Self {
         Self {
@@ -236,7 +260,14 @@ impl Host {
                 .pool
                 .lock()
                 .map_err(|_| anyhow::anyhow!("Decoder unavailable"))?;
-            let text = pool.decode(&self.plan(s), pcm, &s.prompt(), s.beam, cancel, first)?;
+            let text = pool.decode(
+                &self.plan(s),
+                pcm,
+                &decoder_prompt(s),
+                s.beam,
+                cancel,
+                first,
+            )?;
             Ok(Recognition {
                 raw: text,
                 model: s.model,
@@ -246,17 +277,14 @@ impl Host {
             })
         }
     }
-    fn start_early(&self, s: &Settings, pcm: Arc<[i16]>, take: &mut Take) {
-        if let Some(old) = take.early.take() {
-            old.cancel()
-        }
+    fn start_early(&self, s: &Settings, pcm: Arc<[i16]>) -> Early {
         let token = Arc::new(AtomicBool::new(false));
         let (tx, result) = mpsc::channel();
-        take.early = Some(Candidate {
+        let candidate = Candidate {
             pcm: pcm.clone(),
             token: token.clone(),
             result,
-        });
+        };
         let host = self.clone();
         let s = s.clone();
         thread::spawn(move || {
@@ -273,6 +301,7 @@ impl Host {
             drop(done);
             let _ = tx.send(value);
         });
+        candidate
     }
     fn capture(&self, job: &mut Job, take: &mut Take, notify: &impl Fn(Progress)) -> Result<()> {
         let settings = &job.settings;
@@ -353,6 +382,10 @@ impl Host {
                     settings.early
                 })
             {
+                if streaming(settings) {
+                    take.stream.observe(self, settings, &take.samples);
+                    continue;
+                }
                 match checks.inspect(&take.samples, settings.model.cloud()) {
                     Decision::Start(pcm) => {
                         if let Some(j) = &mut journal {
@@ -366,7 +399,10 @@ impl Host {
                             saved = take.samples.len()
                         }
                         if save_error.is_none() && !control.cancelled() {
-                            self.start_early(settings, pcm, take)
+                            if let Some(old) = take.early.take() {
+                                old.cancel()
+                            }
+                            take.early = Some(self.start_early(settings, pcm));
                         }
                     }
                     Decision::Invalidate => {
@@ -487,6 +523,21 @@ impl Host {
                     return Ok(None);
                 }
             }
+            Input::PacedFixture(samples) => {
+                ensure!(
+                    streaming(&job.settings) && !job.settings.prompting,
+                    "Local streaming only"
+                );
+                let clock = Instant::now();
+                for packet in samples.chunks(RATE / 100) {
+                    ensure!(!job.control.cancelled(), "Cancelled");
+                    take.samples.extend(packet);
+                    let due = Duration::from_secs_f64(take.samples.len() as f64 / RATE as f64);
+                    thread::sleep(due.saturating_sub(clock.elapsed()));
+                    take.stream.observe(self, &job.settings, &take.samples);
+                }
+                job.control.stop();
+            }
             Input::Fixture(pcm) => {
                 ensure!(
                     !job.settings.model.cloud() && !job.settings.prompting,
@@ -526,7 +577,14 @@ impl Host {
             &take.samples[audio::spoken(&take.samples)]
         };
         let wait_started = Instant::now();
-        let mut reused = None;
+        if take.gap {
+            take.stream = Default::default();
+        }
+        let mut reused = if streaming(s) && !take.gap && !take.replay {
+            take.stream.finish(self, s, &take.samples, &ctl.cancel)
+        } else {
+            None
+        };
         if let Some(pending) = take.early.take() {
             if pending.matches(pcm) {
                 let wait = Instant::now();

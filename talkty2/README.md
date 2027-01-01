@@ -42,7 +42,7 @@ Review [third-party notices](NOTICE.md) and model terms before redistributing. T
 ```powershell
 ./package.ps1 -Installer
 if ($LASTEXITCODE) { throw 'Installer build failed' }
-Get-Content ./dist/TalktySetup-2.0.0.sha256
+Get-Content ./dist/TalktySetup-2.0.1.sha256
 ```
 
 The packager checks that [Cargo.toml](Cargo.toml), [version.txt](../version.txt) and the executable agree. It writes the payload manifest to `dist/Talkty2.payload.json`, gathers license notices and rejects unknown files. With `-Installer` it also writes a versioned Inno installer and SHA-256 sidecar. Use one `-TargetDir` for repeated builds and the corresponding Cargo `--target-dir` if you move the build cache. Packaging does not install or publish anything.
@@ -71,6 +71,14 @@ if ($LASTEXITCODE) { throw 'Turbo flow failed' }
 ```
 
 These tests use an isolated profile, native controls and the real speech worker. They verify navigation while busy, preserving vocabulary drafts, search, pins, encrypted history and recovery, cancellation and natural worker shutdown.
+
+For local Turbo Q5 timing with automatic language detection, replay synthetic mono PCM16 16 kHz WAV files at recording speed. The CUDA directory needs the optional CUDA pack. The example uses an isolated profile, warms the model once and reports recognition wait after the last packet. It excludes microphone shutdown, text cleanup and paste. The output includes the transcript. Only supply test speech.
+
+```powershell
+cargo run --locked --release --example stream -- "$env:APPDATA/Talkty2/cuda13" $models evidence/voice0.wav evidence/voice1.wav
+```
+
+With Faster finish enabled and Careful mode off, Turbo Q5 starts after 200 ms of quiet. Longer phrases can be kept after a 400 ms pause. Phrases of two to three seconds require 700 ms. Continuous speech uses 12-second windows with two seconds of overlap. An ambiguous join or a capture gap sends the complete recording through the selected local model. Turning Faster finish off returns to a single pass. With vocabulary enabled, local Turbo Q5 adds technical names to the English and automatic language prompts when space remains. Cloud requests are unchanged.
 
 The following diagnostics have different scopes. Use them only when you intend their effects.
 

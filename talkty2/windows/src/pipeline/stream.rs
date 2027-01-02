@@ -43,16 +43,21 @@ impl Drop for Piece {
     }
 }
 
-/// A disputed number or negation is never settled from one window.
+/// A disputed number or negation is never settled from one window. The stems
+/// cover English and Croatian and are broad on purpose. Matching a harmless
+/// word only costs one more decode.
 fn critical(word: &str) -> bool {
+    const STEMS: &[&str] = &[
+        "ne", "ni", "cannot", "without", "bez", "one", "two", "three", "four", "five", "six",
+        "seven", "eight", "ten", "eleven", "twelve", "thir", "for", "fif", "twen", "hundred",
+        "thousand", "million", "billion", "half", "jed", "dv", "tri", "čet", "pet", "šes", "sed",
+        "osa", "dev", "des", "sto", "tis", "mil", "pol",
+    ];
     word.contains(|c: char| c.is_numeric())
         || word.ends_with("n't")
         || word.ends_with("n\u{2019}t")
-        || [
-            "not", "no", "never", "none", "without", "cannot", "ne", "nije", "nisam", "nisu",
-            "nemoj", "nemojte", "nema", "nikad", "nikada", "bez",
-        ]
-        .contains(&word)
+        || ["no", "not", "none", "nobody", "nothing", "nowhere"].contains(&word)
+        || STEMS.iter().any(|stem| word.starts_with(stem))
 }
 
 /// Join two readings of overlapping speech at the words they agree on. Refuse
@@ -65,7 +70,9 @@ fn critical(word: &str) -> bool {
 /// cut, so take only the first shared word from the left reading.
 fn splice(left: &str, right: &str, cut: bool) -> Option<String> {
     fn key(word: &str) -> String {
-        word.trim_matches([',', '.', '!', '?', ':', ';'])
+        // Keep a leading point. ".15" is not "15".
+        word.trim_end_matches([',', '.', '!', '?', ':', ';'])
+            .trim_start_matches([',', '!', '?', ':', ';'])
             .to_lowercase()
     }
     let a: Vec<_> = left.split_whitespace().collect();
@@ -93,6 +100,10 @@ fn splice(left: &str, right: &str, cut: bool) -> Option<String> {
     let dropped = &ka[i + n..];
     let heard = &kb[j + n..];
     if j > 1 || j > i || dropped.len() > if cut { 3 } else { 0 } || heard.len() < dropped.len() {
+        return None;
+    }
+    // The right window can lose the start of its first word, never add to it.
+    if j == 1 && kb[0].chars().count() >= ka[i - 1].chars().count() {
         return None;
     }
     let disputed = dropped.iter().chain(&heard[..dropped.len()]);
@@ -435,6 +446,17 @@ mod tests {
             ("do not open the page", "now open the page today"),
             ("open the page and stop", "open the page today"),
             ("open the page today", "open the page"),
+            ("limit it to .15 percent", "it to 15 percent today"),
+            (
+                "Ja ću poslati taj dokument",
+                "neću poslati taj dokument danas",
+            ),
+            ("set the limit to fifteen", "set the limit to fifty today"),
+            ("we can open the page", "can't open the page today"),
+            (
+                "postavi taj limit na petnaest",
+                "taj limit na pedeset danas",
+            ),
         ] {
             assert!(splice(a, b, true).is_none(), "{a} | {b}");
         }

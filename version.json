@@ -1,5 +1,5 @@
 {
-  "version": "2.0.1",
+  "version": "2.0.2",
   "download_url": "https://github.com/v2matosevic/Talkty/releases/latest",
-  "release_notes": "Turbo Q5 can now process longer dictations while you speak. Automatic language detection stays available. Finish memory-only retries before quitting Talkty 2, then run Setup. If upgrading from Talkty 1, quit it and disable its sign-in startup. Talkty 2 installs separately. No uninstall is required. Back up the entire %APPDATA%\\Talkty folder before removing 1.x. Older uninstallers may remove it even if you choose Keep Data."
+  "release_notes": "Fixes sentences broken at short pauses and sudden language changes in Turbo Q5 dictation. Finish memory-only retries before quitting Talkty 2, then run Setup. If upgrading from Talkty 1, quit it and disable its sign-in startup. Talkty 2 installs separately. No uninstall is required. Back up the entire %APPDATA%\\Talkty folder before removing 1.x. Older uninstallers may remove it even if you choose Keep Data."
 }

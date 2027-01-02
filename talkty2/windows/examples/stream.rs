@@ -29,21 +29,27 @@ fn main() -> Result<()> {
     println!("{}", rx.recv()??);
     for f in &args[3..] {
         let samples = audio::read_wave(&std::fs::read(f)?)?;
-        let out = host.run(
-            Job {
-                input: Input::PacedFixture(samples),
-                control: Default::default(),
-                settings: settings.clone(),
-                mode: Mode::Dictation,
-            },
-            |_| {},
-        );
-        let item = out.entry.context(out.message)?;
-        let time = item.timing.context("missing timing")?;
-        println!(
-            "{f} wait={} reused={} {}",
-            time.recognition_wait_ms, time.reused_pause, item.text
-        );
+        // The second row decodes the same audio in one pass, for comparison.
+        for (kind, input) in [
+            ("stream", Input::PacedFixture(samples.clone())),
+            ("whole", Input::Fixture(samples)),
+        ] {
+            let out = host.run(
+                Job {
+                    input,
+                    control: Default::default(),
+                    settings: settings.clone(),
+                    mode: Mode::Dictation,
+                },
+                |_| {},
+            );
+            let item = out.entry.context(out.message)?;
+            let time = item.timing.context("missing timing")?;
+            println!(
+                "{f} {kind} wait={} reused={} {}",
+                time.recognition_wait_ms, time.reused_pause, item.text
+            );
+        }
     }
     host.shutdown()
 }

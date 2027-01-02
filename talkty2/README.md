@@ -72,13 +72,13 @@ if ($LASTEXITCODE) { throw 'Turbo flow failed' }
 
 These tests use an isolated profile, native controls and the real speech worker. They verify navigation while busy, preserving vocabulary drafts, search, pins, encrypted history and recovery, cancellation and natural worker shutdown.
 
-For local Turbo Q5 timing with automatic language detection, replay synthetic mono PCM16 16 kHz WAV files at recording speed. The CUDA directory needs the optional CUDA pack. The example uses an isolated profile, warms the model once and reports recognition wait after the last packet. It excludes microphone shutdown, text cleanup and paste. The output includes the transcript. Only supply test speech.
+For local Turbo Q5 timing with automatic language detection, replay synthetic mono PCM16 16 kHz WAV files at recording speed. The CUDA directory needs the optional CUDA pack. The example uses an isolated profile, warms the model once and reports recognition wait after the last packet. It excludes microphone shutdown, text cleanup and paste. The output includes the transcript and a second row that decodes the same audio in one pass. The two texts should match closely. Only supply test speech.
 
 ```powershell
 cargo run --locked --release --example stream -- "$env:APPDATA/Talkty2/cuda13" $models evidence/voice0.wav evidence/voice1.wav
 ```
 
-With Faster finish enabled and Careful mode off, Turbo Q5 starts after 200 ms of quiet. Longer phrases can be kept after a 400 ms pause. Phrases of two to three seconds require 700 ms. Continuous speech uses 12-second windows with two seconds of overlap. An ambiguous join or a capture gap sends the complete recording through the selected local model. Turning Faster finish off returns to a single pass. With vocabulary enabled, local Turbo Q5 adds technical names to the English and automatic language prompts when space remains. Cloud requests are unchanged.
+With Faster finish enabled and Careful mode off, Turbo Q5 starts after 200 ms of quiet. A take shorter than 10 seconds is always decoded whole. The early result is used only if speech has ended. In a longer take, a window is kept at a pause once it holds 10 seconds, or after 14 seconds without a pause. Each window shares four seconds of speech with the next one and uses the language detected in the first. Do not cut at hesitations. Short pieces lose the context the decoder needs to choose the language and end sentences correctly. An ambiguous join or a capture gap sends the complete recording through the selected local model. Turning Faster finish off returns to a single pass. With vocabulary enabled, local Turbo Q5 adds technical names to the English and automatic language prompts when space remains. Cloud requests are unchanged.
 
 The following diagnostics have different scopes. Use them only when you intend their effects.
 

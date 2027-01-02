@@ -22,7 +22,7 @@ use talkty_core::{
 };
 use talkty_engine::{
     cloud,
-    worker::{Plan, Pool},
+    worker::{Hints, Plan, Pool},
 };
 
 #[derive(Clone)]
@@ -77,6 +77,7 @@ impl Outcome {
 struct Recognition {
     raw: String,
     model: Model,
+    language: Option<String>,
     response_ms: Option<u64>,
     encode_ms: Option<u64>,
     requests: u8,
@@ -232,6 +233,7 @@ impl Host {
     fn recognize(
         &self,
         s: &Settings,
+        language: Option<&str>,
         pcm: &[i16],
         early: bool,
         cancel: &AtomicBool,
@@ -251,6 +253,7 @@ impl Host {
             Ok(Recognition {
                 raw: r.text,
                 model: r.model,
+                language: None,
                 response_ms: Some(r.network_ms as u64),
                 encode_ms: Some(r.encode_ms),
                 requests: r.attempts,
@@ -263,21 +266,25 @@ impl Host {
             let text = pool.decode(
                 &self.plan(s),
                 pcm,
-                &decoder_prompt(s),
-                s.beam,
+                Hints {
+                    prompt: &decoder_prompt(s),
+                    language,
+                    beam: s.beam,
+                },
                 cancel,
                 first,
             )?;
             Ok(Recognition {
                 raw: text,
                 model: s.model,
+                language: pool.language(),
                 response_ms: None,
                 encode_ms: None,
                 requests: 0,
             })
         }
     }
-    fn start_early(&self, s: &Settings, pcm: Arc<[i16]>) -> Early {
+    fn start_early(&self, s: &Settings, language: Option<&str>, pcm: Arc<[i16]>) -> Early {
         let token = Arc::new(AtomicBool::new(false));
         let (tx, result) = mpsc::channel();
         let candidate = Candidate {
@@ -287,6 +294,7 @@ impl Host {
         };
         let host = self.clone();
         let s = s.clone();
+        let language = language.map(str::to_owned);
         thread::spawn(move || {
             let (done, timer) = mpsc::channel::<()>();
             let deadline = token.clone();
@@ -297,7 +305,7 @@ impl Host {
                     deadline.store(true, Ordering::Release)
                 }
             });
-            let value = host.recognize(&s, &pcm, true, &token, None);
+            let value = host.recognize(&s, language.as_deref(), &pcm, true, &token, None);
             drop(done);
             let _ = tx.send(value);
         });
@@ -402,7 +410,7 @@ impl Host {
                             if let Some(old) = take.early.take() {
                                 old.cancel()
                             }
-                            take.early = Some(self.start_early(settings, pcm));
+                            take.early = Some(self.start_early(settings, None, pcm));
                         }
                     }
                     Decision::Invalidate => {
@@ -637,11 +645,12 @@ impl Host {
             raw,
             model,
             response_ms,
+            language: _,
             encode_ms,
             requests,
         } = match reused {
             Some(t) => t,
-            None => self.recognize(s, pcm, false, &ctl.cancel, first)?,
+            None => self.recognize(s, None, pcm, false, &ctl.cancel, first)?,
         };
         ensure!(!ctl.cancelled(), "Cancelled");
         let recognition_wait_ms = wait_started.elapsed().as_millis() as u64;

@@ -4,7 +4,7 @@ User-facing changes, newest first. Dates are when the work landed.
 
 ## [Unreleased]
 
-No additional changes.
+- Turbo Q5 no longer splits a dictation at short pauses. This prevents false sentence endings and sudden switches to another language. Long dictations are still transcribed while you speak.
 
 ## [2.0.1] - 2027-01-01
 

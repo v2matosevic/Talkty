@@ -1,40 +1,39 @@
 //! Speculative work on append-only capture. Never publish partial text.
+//!
+//! Recognition needs context. Cutting at a hesitation made the decoder guess
+//! the language from a few words and end a sentence that was still going on.
+//! So a short take is only ever decoded whole, and a long one is cut into
+//! large windows that share several seconds of speech and one language.
 use super::*;
 use audio::FRAME;
+
+/// Speech shared by neighbouring windows. Both must agree on words in it.
+const OVERLAP: usize = 4 * RATE;
+/// Keep a window of this length when the speaker pauses.
+const WINDOW: usize = 10 * RATE;
+/// Keep a window of this length even without a pause.
+const LONGEST: usize = 14 * RATE;
+/// Words at a window's edge can be cut in half. The other window has them whole.
+const RAGGED: usize = 3;
 
 #[derive(Default)]
 pub(super) struct Stream {
     checked: usize,
     start: usize,
     last_voice: usize,
-    overlap: bool,
+    /// End of the audio covered by `prefix`.
+    kept: usize,
     prefix: String,
+    language: Option<String>,
     pending: Option<Piece>,
     failed: bool,
 }
 
 struct Piece {
     end: usize,
-    continuous: bool,
+    /// Long enough to keep. Otherwise it is only useful if speech has ended.
+    keep: bool,
     work: Early,
-}
-
-impl Piece {
-    // Start guessing after 200 ms, but split only on a full 400 ms pause.
-    fn stable(&self, pcm: &[i16]) -> bool {
-        if self.continuous {
-            return true;
-        }
-        // Short phrases need a longer break to distinguish a sentence
-        // boundary from a hesitation. The piece already includes 200 ms.
-        let extra = match self.work.pcm.len() {
-            n if n >= 3 * RATE => 2 * FRAME,
-            n if n >= 2 * RATE => 5 * FRAME,
-            _ => return false,
-        };
-        pcm.get(self.end..self.end + extra)
-            .is_some_and(|rest| rest.chunks_exact(FRAME).all(audio::quiet))
-    }
 }
 impl Drop for Piece {
     fn drop(&mut self) {
@@ -42,29 +41,61 @@ impl Drop for Piece {
     }
 }
 
-// Only remove an unambiguous repeated sequence. Preserve numbers, code,
-// apostrophes and internal punctuation. Keep the second copy's ending.
+/// Join two readings of overlapping speech at the words they agree on. Refuse
+/// if the agreement is short, far from the edges or possible in two places.
+/// Punctuation at the left edge and a capital at the right edge come from the
+/// cut, so take only the first shared word from the left reading.
 fn splice(left: &str, right: &str) -> Option<String> {
     fn key(word: &str) -> String {
         word.trim_matches([',', '.', '!', '?', ':', ';'])
             .to_lowercase()
     }
-    let a: Vec<_> = left.split_whitespace().rev().take(24).collect();
-    let b: Vec<_> = right.split_whitespace().take(24).map(key).collect();
-    let keys: Vec<_> = a.iter().rev().map(|w| key(w)).collect();
-    let mut matches = (3..=a.len().min(b.len())).filter(|&n| keys.ends_with(&b[..n]));
-    let n = matches.next()?;
-    if matches.next().is_some()
-        || b[..n].iter().any(String::is_empty)
-        || keys.windows(n).filter(|w| *w == &b[..n]).count() != 1
-        || b.windows(n).filter(|w| *w == &b[..n]).count() != 1
-    {
+    let a: Vec<_> = left.split_whitespace().collect();
+    let b: Vec<_> = right.split_whitespace().collect();
+    let skipped = a.len().saturating_sub(30);
+    let ka: Vec<_> = a[skipped..].iter().map(|w| key(w)).collect();
+    let kb: Vec<_> = b.iter().take(30).map(|w| key(w)).collect();
+    let mut found = None;
+    for i in 0..ka.len() {
+        for j in 0..kb.len() {
+            if i > 0 && j > 0 && ka[i - 1] == kb[j - 1] {
+                continue; // Inside a run that was already counted.
+            }
+            let n = ka[i..]
+                .iter()
+                .zip(&kb[j..])
+                .take_while(|(x, y)| x == y && !x.is_empty())
+                .count();
+            if n >= 3 && found.replace((i, j, n)).is_some() {
+                return None;
+            }
+        }
+    }
+    let (i, j, n): (usize, usize, usize) = found?;
+    if j > RAGGED || ka.len() - (i + n) > RAGGED {
         return None;
     }
-    // Find the actual suffix boundary even if the first word occurs again.
-    let boundary = a[n - 1];
-    let offset = boundary.as_ptr() as usize - left.as_ptr() as usize;
-    Some(format!("{}{}", &left[..offset], right.trim()))
+    // Keep the original spacing on both sides of the join.
+    let l = a[skipped + i + 1];
+    let r = b[j + 1];
+    let l = l.as_ptr() as usize - left.as_ptr() as usize;
+    let r = r.as_ptr() as usize - right.as_ptr() as usize;
+    Some(format!("{}{}", &left[..l], right[r..].trim_end()))
+}
+
+/// Without a pause, end the window at the quietest moment of its last second.
+/// A word cut in half can make the decoder invent the rest of the sentence.
+fn breath(pcm: &[i16]) -> usize {
+    let first = (pcm.len() / FRAME).saturating_sub(10);
+    let loudness = |i: &usize| -> i64 {
+        pcm[i * FRAME..(i + 1) * FRAME]
+            .iter()
+            .map(|&x| i64::from(x).pow(2))
+            .sum()
+    };
+    (first..pcm.len() / FRAME)
+        .min_by_key(loudness)
+        .map_or(pcm.len(), |i| (i + 1) * FRAME)
 }
 
 impl Stream {
@@ -72,20 +103,23 @@ impl Stream {
         if text::strip(raw).trim().is_empty() {
             return None;
         }
-        if self.overlap {
-            splice(&self.prefix, raw)
-        } else if self.prefix.is_empty() {
+        if self.prefix.is_empty() {
             Some(raw.trim().into())
         } else {
-            let prefix = if raw.trim().starts_with(char::is_uppercase)
-                && self.prefix.ends_with(char::is_alphanumeric)
-            {
-                text::punctuate(&self.prefix)
-            } else {
-                self.prefix.clone()
-            };
-            Some(format!("{} {}", prefix, raw.trim()))
+            splice(&self.prefix, raw)
         }
+    }
+
+    fn keep(&mut self, rec: Recognition, end: usize) -> bool {
+        let Some(text) = self.merge(&rec.raw) else {
+            self.failed = true;
+            return false;
+        };
+        self.prefix = text;
+        self.language = self.language.take().or(rec.language);
+        self.kept = end;
+        self.start = end.saturating_sub(OVERLAP);
+        true
     }
 
     pub(super) fn observe(&mut self, host: &Host, s: &Settings, pcm: &[i16]) {
@@ -103,53 +137,56 @@ impl Stream {
         }
         let pcm = &pcm[..self.checked];
         if let Some(piece) = self.pending.as_ref() {
-            if !piece.continuous && self.last_voice <= piece.end {
-                return;
-            }
-            if !piece.stable(pcm) {
-                self.pending = None;
-            } else {
-                let merged = match piece.work.result.try_recv() {
+            if piece.keep {
+                let (rec, end) = match piece.work.result.try_recv() {
                     Ok(Ok(rec)) if piece.work.matches(&pcm[self.start..piece.end]) => {
-                        self.merge(&rec.raw)
+                        (rec, piece.end)
                     }
                     Err(mpsc::TryRecvError::Empty) => return,
-                    _ => None,
+                    _ => {
+                        self.failed = true;
+                        self.pending = None;
+                        return;
+                    }
                 };
-                let Some(raw) = merged else {
-                    self.failed = true;
-                    self.pending = None;
-                    return;
-                };
-                self.prefix = raw;
-                self.overlap = piece.continuous;
-                self.start = piece.end - if self.overlap { 2 * RATE } else { 0 };
                 self.pending = None;
+                if !self.keep(rec, end) {
+                    return;
+                }
+            } else if self.last_voice > piece.end {
+                self.pending = None;
+            } else {
+                return;
             }
         }
-        let tail = &pcm[self.start..];
-        if self.last_voice <= self.start
-            || self.checked - self.last_voice > 2 * FRAME
-            || tail.len() < RATE + 2 * FRAME
-        {
+        // Nothing new was said since the last window.
+        if self.last_voice <= self.kept.max(self.start) {
             return;
         }
-        let paused = self.checked - self.last_voice == 2 * FRAME;
-        if !paused && tail.len() < 12 * RATE {
+        let paused = (2..=4).contains(&((self.checked - self.last_voice) / FRAME));
+        let tail = &pcm[self.start..];
+        if tail.len() < RATE + 2 * FRAME || (!paused && tail.len() < LONGEST) {
             return;
         }
         let spoken = audio::spoken(tail);
-        if spoken.len() < if paused { RATE } else { 12 * RATE }
-            || audio::quiet(&tail[spoken.clone()])
+        if spoken.len() < if paused { RATE } else { LONGEST } || audio::quiet(&tail[spoken.clone()])
         {
             return;
         }
+        let long = spoken.len() >= WINDOW;
         self.start += spoken.start;
-        let end = self.start + spoken.len();
+        let mut end = self.start + spoken.len();
+        if !paused {
+            end = self.start + breath(&pcm[self.start..end]);
+        }
         self.pending = Some(Piece {
             end,
-            continuous: !paused,
-            work: host.start_early(s, Arc::from(&pcm[self.start..end])),
+            keep: long,
+            work: host.start_early(
+                s,
+                self.language.as_deref(),
+                Arc::from(&pcm[self.start..end]),
+            ),
         });
     }
 
@@ -163,44 +200,55 @@ impl Stream {
         if self.failed {
             return None;
         }
-        if let Some(piece) = self.pending.take() {
-            if !piece.work.matches(&pcm[self.start..piece.end]) {
-                return None;
+        let last = audio::spoken(pcm).end;
+        if let Some(piece) = self.pending.take()
+            && piece.work.matches(&pcm[self.start..piece.end])
+        {
+            if last == piece.end {
+                let wait = Instant::now();
+                let mut rec = loop {
+                    if cancel.load(Ordering::Acquire) || wait.elapsed() >= Duration::from_secs(5) {
+                        return None;
+                    }
+                    match piece.work.result.recv_timeout(Duration::from_millis(15)) {
+                        Ok(Ok(rec)) => break rec,
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        _ => return None,
+                    }
+                };
+                rec.raw = self.merge(&rec.raw)?;
+                return Some(rec);
             }
-            let done = audio::spoken(pcm).end == piece.end;
-            if !done && (!piece.stable(pcm) || (!piece.continuous && pcm.len() - piece.end < RATE))
+            // Use a finished window. Waiting for an unfinished one would be
+            // slower than decoding its audio together with the rest.
+            if piece.keep
+                && let Ok(Ok(rec)) = piece.work.result.try_recv()
+                && !self.keep(rec, piece.end)
             {
                 return None;
             }
-            let wait = Instant::now();
-            let mut rec = loop {
-                if cancel.load(Ordering::Acquire) || wait.elapsed() >= Duration::from_secs(5) {
-                    return None;
-                }
-                match piece.work.result.recv_timeout(Duration::from_millis(15)) {
-                    Ok(Ok(rec)) => break rec,
-                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                    _ => return None,
-                }
-            };
-            let merged = self.merge(&rec.raw)?;
-            if done {
-                rec.raw = merged;
-                return Some(rec);
-            }
-            self.prefix = merged;
-            self.overlap = piece.continuous;
-            self.start = piece.end - if self.overlap { 2 * RATE } else { 0 };
         }
         if self.prefix.is_empty() {
             return None;
+        }
+        if last <= self.kept {
+            return Some(Recognition {
+                raw: self.prefix.clone(),
+                model: s.model,
+                language: self.language.clone(),
+                response_ms: None,
+                encode_ms: None,
+                requests: 0,
+            });
         }
         let tail = &pcm[self.start..];
         let tail = &tail[audio::spoken(tail)];
         if tail.len() < RATE || audio::quiet(tail) {
             return None;
         }
-        let mut rec = host.recognize(s, tail, false, cancel, None).ok()?;
+        let mut rec = host
+            .recognize(s, self.language.as_deref(), tail, false, cancel, None)
+            .ok()?;
         rec.raw = self.merge(&rec.raw)?;
         Some(rec)
     }
@@ -209,66 +257,147 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn leading_silence_does_not_count_toward_a_continuous_window() {
+    fn host() -> (tempfile::TempDir, Host) {
         let dir = tempfile::tempdir().unwrap();
         let host = Host::new(dir.path().into(), dir.path().into());
-        let mut pcm = vec![0; 12 * RATE];
+        (dir, host)
+    }
+    fn rec(raw: &str, language: &str) -> Recognition {
+        Recognition {
+            raw: raw.into(),
+            model: Model::TurboLite,
+            language: Some(language.into()),
+            response_ms: None,
+            encode_ms: None,
+            requests: 0,
+        }
+    }
+    fn piece(pcm: Vec<i16>, end: usize, keep: bool, value: Recognition) -> Option<Piece> {
+        let (sender, result) = mpsc::channel();
+        sender.send(Ok(value)).unwrap();
+        Some(Piece {
+            end,
+            keep,
+            work: Candidate {
+                pcm: pcm.into(),
+                token: Default::default(),
+                result,
+            },
+        })
+    }
+    #[test]
+    fn leading_silence_does_not_count_toward_a_continuous_window() {
+        let (_dir, host) = host();
+        let mut pcm = vec![0; LONGEST];
         pcm.extend(vec![3000; RATE]);
         let mut stream = Stream::default();
         stream.observe(&host, &Settings::default(), &pcm);
         assert!(stream.pending.is_none());
     }
     #[test]
+    fn a_hesitation_never_cuts_a_short_take() {
+        let (_dir, host) = host();
+        let s = Settings::default();
+        let mut pcm = vec![3000; 3 * RATE];
+        pcm.extend(vec![0; 2 * FRAME]);
+        let mut stream = Stream::default();
+        stream.observe(&host, &s, &pcm);
+        assert!(!stream.pending.as_ref().unwrap().keep);
+        // Speech resumes. The guess is dropped and the take stays whole.
+        pcm.extend(vec![3000; RATE]);
+        stream.observe(&host, &s, &pcm);
+        assert!(stream.pending.is_none());
+        assert!(stream.prefix.is_empty() && stream.start == 0);
+        assert!(
+            stream
+                .finish(&host, &s, &pcm, &AtomicBool::new(false))
+                .is_none()
+        );
+    }
+    #[test]
+    fn a_kept_window_fixes_the_language_and_shares_speech_with_the_next() {
+        let (_dir, host) = host();
+        let s = Settings::default();
+        let end = 12 * RATE;
+        let mut pcm = vec![3000; end];
+        pcm.extend(vec![0; FRAME]);
+        let mut stream = Stream {
+            pending: piece(
+                pcm[..end].to_vec(),
+                end,
+                true,
+                rec("one two three four.", "en"),
+            ),
+            ..Default::default()
+        };
+        stream.observe(&host, &s, &pcm);
+        assert_eq!(stream.language.as_deref(), Some("en"));
+        assert_eq!((stream.kept, stream.start), (end, end - OVERLAP));
+        // A later window cannot change it.
+        assert!(stream.keep(rec("two three four five", "nl"), end));
+        assert_eq!(stream.language.as_deref(), Some("en"));
+        assert_eq!(stream.prefix, "one two three four five");
+    }
+    #[test]
     fn only_a_unique_overlap_can_be_removed() {
-        assert_eq!(
-            splice("Show me the last THREE words.", "last three words and stop").as_deref(),
-            Some("Show me the last three words and stop")
-        );
-        assert_eq!(
-            splice("Provjeri što je na stranici", "što je na stranici danas").as_deref(),
-            Some("Provjeri što je na stranici danas")
-        );
+        for (a, b, joined) in [
+            (
+                "Show me the last THREE words.",
+                "last three words and stop",
+                "Show me the last three words and stop",
+            ),
+            (
+                "Provjeri što je na stranici",
+                "što je na stranici danas",
+                "Provjeri što je na stranici danas",
+            ),
+            // The pause looked like a sentence ending, and both edges are ragged.
+            (
+                "I want you to use the rented.",
+                "Ant you to use the rented card today.",
+                "I want you to use the rented card today.",
+            ),
+            (
+                "please open the billing page no",
+                "Open the billing page now and wait",
+                "please open the billing page now and wait",
+            ),
+        ] {
+            assert_eq!(splice(a, b).as_deref(), Some(joined));
+        }
         for (a, b) in [
             ("the price is 15", "price is 50 today"),
             ("yes yes yes yes", "yes yes yes yes"),
             ("a b c", "b c d"),
             ("a b c", "x y z"),
             ("a b c", "a b c d a b c"),
+            ("a b c one two three four", "a b c next"),
+            ("a b c", "one two three four a b c"),
         ] {
-            assert!(splice(a, b).is_none());
+            assert!(splice(a, b).is_none(), "{a} | {b}");
         }
     }
 
     #[test]
+    fn continuous_speech_is_cut_at_its_quietest_moment() {
+        let mut pcm = vec![3000; LONGEST];
+        let gap = LONGEST - 6 * FRAME;
+        pcm[gap..gap + FRAME].fill(400);
+        assert_eq!(breath(&pcm), gap + FRAME);
+        // A quieter moment before the last second is too early.
+        pcm[RATE..2 * RATE].fill(0);
+        assert_eq!(breath(&pcm), gap + FRAME);
+    }
+    #[test]
     fn no_reuse_if_cancelled_or_audio_differs() {
-        let dir = tempfile::tempdir().unwrap();
-        let host = Host::new(dir.path().into(), dir.path().into());
+        let (_dir, host) = host();
         for (sample, cancelled, expected) in [
             (2000, false, true),
             (2100, false, false),
             (2000, true, false),
         ] {
-            let (sender, result) = mpsc::channel();
-            sender
-                .send(Ok(Recognition {
-                    raw: "test".into(),
-                    model: Model::TurboLite,
-                    response_ms: None,
-                    encode_ms: None,
-                    requests: 0,
-                }))
-                .unwrap();
             let mut stream = Stream {
-                pending: Some(Piece {
-                    end: RATE,
-                    continuous: false,
-                    work: Candidate {
-                        pcm: vec![2000; RATE].into(),
-                        token: Default::default(),
-                        result,
-                    },
-                }),
+                pending: piece(vec![2000; RATE], RATE, false, rec("test", "en")),
                 ..Default::default()
             };
             assert_eq!(

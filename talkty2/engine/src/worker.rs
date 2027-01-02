@@ -31,6 +31,8 @@ enum Input {
     Run {
         bytes: usize,
         prompt: String,
+        /// Overrides the plan without reloading the model.
+        language: Option<String>,
         beam: bool,
         preview: bool,
     },
@@ -40,6 +42,8 @@ enum Input {
 enum Reply {
     Complete(std::result::Result<String, String>),
     First(String),
+    /// Sent before Complete.
+    Language(String),
 }
 fn emit_first(text: String) {
     let _ = output(Reply::First(text));
@@ -106,6 +110,7 @@ pub fn serve() -> Result<()> {
                 Input::Run {
                     bytes,
                     prompt,
+                    language,
                     beam,
                     preview,
                 } => {
@@ -118,7 +123,10 @@ pub fn serve() -> Result<()> {
                     }
                     let flag = Arc::new(AtomicBool::new(false));
                     last = Some(flag.clone());
-                    if tx.send((data, prompt, beam, flag, preview)).is_err() {
+                    if tx
+                        .send((data, prompt, language, beam, flag, preview))
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -134,12 +142,12 @@ pub fn serve() -> Result<()> {
             token.store(true, Ordering::Release)
         }
     });
-    for (data, prompt, beam, flag, preview) in rx {
+    for (data, prompt, language, beam, flag, preview) in rx {
         let pcm = audio::pcm(&data)?;
         let result = match &mut engine {
             Engine::Whisper(w) => w.decode_with_first(
                 &pcm,
-                &plan.language,
+                language.as_deref().unwrap_or(&plan.language),
                 &prompt,
                 beam,
                 &flag,
@@ -147,6 +155,12 @@ pub fn serve() -> Result<()> {
             ),
             Engine::Sense(s) => s.decode(&pcm),
         };
+        if let Engine::Whisper(w) = &engine
+            && result.is_ok()
+            && let Some(language) = w.language()
+        {
+            output(Reply::Language(language))?;
+        }
         output(Reply::Complete(result.map_err(|e| e.to_string())))?;
     }
     Ok(())
@@ -156,6 +170,7 @@ struct Session {
     plan: Plan,
     pipe: ChildStdin,
     responses: mpsc::Receiver<Reply>,
+    language: Option<String>,
     child: Option<Child>,
 }
 impl Drop for Session {
@@ -199,6 +214,7 @@ impl Session {
             plan,
             pipe,
             responses,
+            language: None,
             child: Some(child),
         };
         session.send(&Input::Load(session.plan.clone()), &[])?;
@@ -244,9 +260,11 @@ impl Session {
     ) -> Result<Result<String>> {
         let start = Instant::now();
         let mut cancelled = false;
+        self.language = None;
         loop {
             match self.responses.recv_timeout(Duration::from_millis(25)) {
                 Ok(Reply::Complete(res)) => return Ok(res.map_err(anyhow::Error::msg)),
+                Ok(Reply::Language(language)) => self.language = Some(language),
                 Ok(Reply::First(text)) => {
                     if !cancel.load(Ordering::Acquire)
                         && let Some(emit) = first
@@ -285,13 +303,20 @@ fn await_ready(
                 return Ok(());
             }
             Ok(Reply::Complete(Err(e))) => bail!("{e}"),
-            Ok(Reply::First(_)) => bail!("Unexpected worker output during startup"),
+            Ok(_) => bail!("Unexpected worker output during startup"),
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 bail!("Speech worker exited while loading")
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
+}
+/// Per-recording options. They never reload the model.
+pub struct Hints<'a> {
+    pub prompt: &'a str,
+    /// Overrides the plan's language.
+    pub language: Option<&'a str>,
+    pub beam: bool,
 }
 #[derive(Default)]
 pub struct Pool {
@@ -319,6 +344,10 @@ impl Pool {
             }
         }
         Ok(())
+    }
+    /// Language of the latest successful local decode, if the model reports it.
+    pub fn language(&self) -> Option<String> {
+        self.active.as_ref()?.language.clone()
     }
     pub fn load(&mut self, p: &Plan) -> Result<Backend> {
         self.load_while(p, &|| true)
@@ -371,8 +400,7 @@ impl Pool {
         &mut self,
         p: &Plan,
         pcm: &[i16],
-        prompt: &str,
-        beam: bool,
+        hints: Hints,
         cancel: &AtomicBool,
         first: Option<&dyn Fn(String)>,
     ) -> Result<String> {
@@ -382,8 +410,9 @@ impl Pool {
         let s = self.active.as_mut().context("Speech worker unavailable")?;
         let req = Input::Run {
             bytes: pcm.len() * 2,
-            prompt: prompt.to_owned(),
-            beam,
+            prompt: hints.prompt.to_owned(),
+            language: hints.language.map(str::to_owned),
+            beam: hints.beam,
             preview: first.is_some(),
         };
         let result = s

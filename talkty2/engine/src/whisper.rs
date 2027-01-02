@@ -135,6 +135,22 @@ impl Drop for Whisper {
 }
 
 impl Whisper {
+    /// Language of the latest decode, detected or requested.
+    pub fn language(&self) -> Option<String> {
+        // SAFETY: the context outlives both calls. whisper_lang_str returns a
+        // static string, or null for an unknown identifier.
+        unsafe {
+            let id = self
+                .lib
+                .get::<unsafe extern "C" fn(Ptr) -> i32>(b"whisper_full_lang_id")
+                .ok()?(self.ctx);
+            let name = self
+                .lib
+                .get::<unsafe extern "C" fn(i32) -> *const c_char>(b"whisper_lang_str")
+                .ok()?(id);
+            (!name.is_null()).then(|| CStr::from_ptr(name).to_string_lossy().into_owned())
+        }
+    }
     pub fn open(root: &Path, model: &Path, backend: Backend) -> Result<Self> {
         ensure!(
             model.is_file(),

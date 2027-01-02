@@ -14,8 +14,8 @@
 To compare the installer with the release checksum, run this from the download directory in PowerShell. Use matching file names for other versions.
 
 ```powershell
-$expected = (Get-Content .\TalktySetup-2.0.1.sha256 -Raw).Trim().Split(' ')[0]
-$actual = (Get-FileHash .\TalktySetup-2.0.1.exe -Algorithm SHA256).Hash
+$expected = (Get-Content .\TalktySetup-2.0.2.sha256 -Raw).Trim().Split(' ')[0]
+$actual = (Get-FileHash .\TalktySetup-2.0.2.exe -Algorithm SHA256).Hash
 if ($actual -ne $expected) { throw 'Checksum mismatch' }
 ```
 

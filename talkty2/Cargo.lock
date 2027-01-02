@@ -1282,7 +1282,7 @@ dependencies = [
 
 [[package]]
 name = "talkty"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1308,7 +1308,7 @@ dependencies = [
 
 [[package]]
 name = "talkty-core"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1320,7 +1320,7 @@ dependencies = [
 
 [[package]]
 name = "talkty-engine"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

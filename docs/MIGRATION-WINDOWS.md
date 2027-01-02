@@ -6,7 +6,7 @@
 
 ## Updating from Talkty 2.0.0
 
-Resolve any recordings marked memory only in To retry before quitting. Run the 2.0.1 installer over the existing installation. Keep your models, settings and history. No import is needed.
+Resolve any recordings marked memory only in To retry before quitting. Run the 2.0.2 installer over the existing installation. Keep your models, settings and history. No import is needed.
 
 ## Before uninstalling anything
 

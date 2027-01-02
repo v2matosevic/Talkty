@@ -42,7 +42,7 @@ Review [third-party notices](NOTICE.md) and model terms before redistributing. T
 ```powershell
 ./package.ps1 -Installer
 if ($LASTEXITCODE) { throw 'Installer build failed' }
-Get-Content ./dist/TalktySetup-2.0.1.sha256
+Get-Content ./dist/TalktySetup-2.0.2.sha256
 ```
 
 The packager checks that [Cargo.toml](Cargo.toml), [version.txt](../version.txt) and the executable agree. It writes the payload manifest to `dist/Talkty2.payload.json`, gathers license notices and rejects unknown files. With `-Installer` it also writes a versioned Inno installer and SHA-256 sidecar. Use one `-TargetDir` for repeated builds and the corresponding Cargo `--target-dir` if you move the build cache. Packaging does not install or publish anything.
@@ -78,7 +78,7 @@ For local Turbo Q5 timing with automatic language detection, replay synthetic mo
 cargo run --locked --release --example stream -- "$env:APPDATA/Talkty2/cuda13" $models evidence/voice0.wav evidence/voice1.wav
 ```
 
-With Faster finish enabled and Careful mode off, Turbo Q5 starts after 200 ms of quiet. A take shorter than 10 seconds is always decoded whole. The early result is used only if speech has ended. In a longer take, a window is kept at a pause once it holds 10 seconds, or after 14 seconds without a pause. Each window shares four seconds of speech with the next one and uses the language detected in the first. Do not cut at hesitations. Short pieces lose the context the decoder needs to choose the language and end sentences correctly. An ambiguous join or a capture gap sends the complete recording through the selected local model. Turning Faster finish off returns to a single pass. With vocabulary enabled, local Turbo Q5 adds technical names to the English and automatic language prompts when space remains. Cloud requests are unchanged.
+With Faster finish enabled and Careful mode off, Turbo Q5 starts after 200 ms of quiet. A take shorter than 10 seconds is always decoded whole. The early result is used only if speech has ended. In a longer take, a window is kept at a pause once it holds 10 seconds, or after 14 seconds without a pause. Each window shares at least four seconds of speech with the next one. Kept windows detect the language independently and must agree. A disputed number or negation at a join also needs the full recording. Do not cut at hesitations. Short pieces lose the context the decoder needs to choose the language and end sentences correctly. An ambiguous join or a capture gap sends the complete recording through the selected local model. Turning Faster finish off returns to a single pass. With vocabulary enabled, local Turbo Q5 adds technical names to the English and automatic language prompts when space remains. Cloud requests are unchanged.
 
 The following diagnostics have different scopes. Use them only when you intend their effects.
 

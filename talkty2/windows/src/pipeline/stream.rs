@@ -13,8 +13,6 @@ const OVERLAP: usize = 4 * RATE;
 const WINDOW: usize = 10 * RATE;
 /// Keep a window of this length even without a pause.
 const LONGEST: usize = 14 * RATE;
-/// Words at a window's edge can be cut in half. The other window has them whole.
-const RAGGED: usize = 3;
 
 #[derive(Default)]
 pub(super) struct Stream {
@@ -24,6 +22,8 @@ pub(super) struct Stream {
     /// End of the audio covered by `prefix`.
     kept: usize,
     prefix: String,
+    /// The prefix ends during speech, not at a pause.
+    cut: bool,
     language: Option<String>,
     pending: Option<Piece>,
     failed: bool,
@@ -33,6 +33,8 @@ struct Piece {
     end: usize,
     /// Long enough to keep. Otherwise it is only useful if speech has ended.
     keep: bool,
+    /// Ended during speech.
+    cut: bool,
     work: Early,
 }
 impl Drop for Piece {
@@ -41,11 +43,27 @@ impl Drop for Piece {
     }
 }
 
+/// A disputed number or negation is never settled from one window.
+fn critical(word: &str) -> bool {
+    word.contains(|c: char| c.is_numeric())
+        || word.ends_with("n't")
+        || word.ends_with("n\u{2019}t")
+        || [
+            "not", "no", "never", "none", "without", "cannot", "ne", "nije", "nisam", "nisu",
+            "nemoj", "nemojte", "nema", "nikad", "nikada", "bez",
+        ]
+        .contains(&word)
+}
+
 /// Join two readings of overlapping speech at the words they agree on. Refuse
-/// if the agreement is short, far from the edges or possible in two places.
+/// if the agreement is short or possible in two places, or if the readings
+/// differ inside the overlap. Two edges are provisional. `cut` means that the
+/// left window ended during speech, where the decoder tends to invent a word or
+/// two that the right window hears in full. The right window's first word can
+/// be half a word that the left one has whole.
 /// Punctuation at the left edge and a capital at the right edge come from the
 /// cut, so take only the first shared word from the left reading.
-fn splice(left: &str, right: &str) -> Option<String> {
+fn splice(left: &str, right: &str, cut: bool) -> Option<String> {
     fn key(word: &str) -> String {
         word.trim_matches([',', '.', '!', '?', ':', ';'])
             .to_lowercase()
@@ -72,7 +90,14 @@ fn splice(left: &str, right: &str) -> Option<String> {
         }
     }
     let (i, j, n): (usize, usize, usize) = found?;
-    if j > RAGGED || ka.len() - (i + n) > RAGGED {
+    let dropped = &ka[i + n..];
+    let heard = &kb[j + n..];
+    if j > 1 || j > i || dropped.len() > if cut { 3 } else { 0 } || heard.len() < dropped.len() {
+        return None;
+    }
+    let disputed = dropped.iter().chain(&heard[..dropped.len()]);
+    let disputed = disputed.chain(&kb[..j]).chain(&ka[i - j..i]);
+    if disputed.into_iter().any(|w| critical(w)) {
         return None;
     }
     // Keep the original spacing on both sides of the join.
@@ -83,7 +108,7 @@ fn splice(left: &str, right: &str) -> Option<String> {
     Some(format!("{}{}", &left[..l], right[r..].trim_end()))
 }
 
-/// Without a pause, end the window at the quietest moment of its last second.
+/// The end of the quietest frame in the last second. Cut continuous speech there.
 /// A word cut in half can make the decoder invent the rest of the sentence.
 fn breath(pcm: &[i16]) -> usize {
     let first = (pcm.len() / FRAME).saturating_sub(10);
@@ -106,19 +131,27 @@ impl Stream {
         if self.prefix.is_empty() {
             Some(raw.trim().into())
         } else {
-            splice(&self.prefix, raw)
+            splice(&self.prefix, raw, self.cut)
         }
     }
 
-    fn keep(&mut self, rec: Recognition, end: usize) -> bool {
+    fn keep(&mut self, rec: Recognition, end: usize, cut: bool, pcm: &[i16]) -> bool {
         let Some(text) = self.merge(&rec.raw) else {
             self.failed = true;
             return false;
         };
+        // Kept windows detect the language independently. If they disagree, let
+        // the full recording decide.
+        if self.language.is_some() && self.language != rec.language {
+            self.failed = true;
+            return false;
+        }
         self.prefix = text;
-        self.language = self.language.take().or(rec.language);
+        self.language = rec.language;
+        self.cut = cut;
         self.kept = end;
-        self.start = end.saturating_sub(OVERLAP);
+        // Start the shared speech between words as well.
+        self.start = breath(&pcm[..end.saturating_sub(OVERLAP)]);
         true
     }
 
@@ -138,9 +171,9 @@ impl Stream {
         let pcm = &pcm[..self.checked];
         if let Some(piece) = self.pending.as_ref() {
             if piece.keep {
-                let (rec, end) = match piece.work.result.try_recv() {
+                let (rec, end, cut) = match piece.work.result.try_recv() {
                     Ok(Ok(rec)) if piece.work.matches(&pcm[self.start..piece.end]) => {
-                        (rec, piece.end)
+                        (rec, piece.end, piece.cut)
                     }
                     Err(mpsc::TryRecvError::Empty) => return,
                     _ => {
@@ -150,7 +183,7 @@ impl Stream {
                     }
                 };
                 self.pending = None;
-                if !self.keep(rec, end) {
+                if !self.keep(rec, end, cut, pcm) {
                     return;
                 }
             } else if self.last_voice > piece.end {
@@ -182,9 +215,11 @@ impl Stream {
         self.pending = Some(Piece {
             end,
             keep: long,
+            cut: !paused,
             work: host.start_early(
                 s,
-                self.language.as_deref(),
+                // A window to keep checks the language for itself.
+                self.language.as_deref().filter(|_| !long),
                 Arc::from(&pcm[self.start..end]),
             ),
         });
@@ -216,6 +251,9 @@ impl Stream {
                         _ => return None,
                     }
                 };
+                if self.language.is_some() && self.language != rec.language {
+                    return None;
+                }
                 rec.raw = self.merge(&rec.raw)?;
                 return Some(rec);
             }
@@ -223,7 +261,7 @@ impl Stream {
             // slower than decoding its audio together with the rest.
             if piece.keep
                 && let Ok(Ok(rec)) = piece.work.result.try_recv()
-                && !self.keep(rec, piece.end)
+                && !self.keep(rec, piece.end, piece.cut, pcm)
             {
                 return None;
             }
@@ -278,6 +316,7 @@ mod tests {
         Some(Piece {
             end,
             keep,
+            cut: false,
             work: Candidate {
                 pcm: pcm.into(),
                 token: Default::default(),
@@ -332,11 +371,13 @@ mod tests {
         };
         stream.observe(&host, &s, &pcm);
         assert_eq!(stream.language.as_deref(), Some("en"));
-        assert_eq!((stream.kept, stream.start), (end, end - OVERLAP));
-        // A later window cannot change it.
-        assert!(stream.keep(rec("two three four five", "nl"), end));
-        assert_eq!(stream.language.as_deref(), Some("en"));
+        assert_eq!(stream.kept, end);
+        assert!((end - OVERLAP - RATE..=end - OVERLAP).contains(&stream.start));
+        assert!(stream.keep(rec("two three four five", "en"), end, false, &pcm));
         assert_eq!(stream.prefix, "one two three four five");
+        // A window in another language sends the whole take to a full pass.
+        assert!(!stream.keep(rec("three four five six", "nl"), end, false, &pcm));
+        assert!(stream.failed);
     }
     #[test]
     fn only_a_unique_overlap_can_be_removed() {
@@ -358,12 +399,23 @@ mod tests {
                 "I want you to use the rented card today.",
             ),
             (
-                "please open the billing page no",
-                "Open the billing page now and wait",
-                "please open the billing page now and wait",
+                "please open the billing page an",
+                "Open the billing page and then wait",
+                "please open the billing page and then wait",
+            ),
+            // Observed: an invented ending and a misheard first word.
+            (
+                "our provider or the queue that sends the email.",
+                "provider or the queue that sends those messages every evening",
+                "our provider or the queue that sends those messages every evening",
+            ),
+            (
+                "so the assistants keep following instructions by someone.",
+                "I keep following instructions by simply looking",
+                "so the assistants keep following instructions by simply looking",
             ),
         ] {
-            assert_eq!(splice(a, b).as_deref(), Some(joined));
+            assert_eq!(splice(a, b, true).as_deref(), Some(joined));
         }
         for (a, b) in [
             ("the price is 15", "price is 50 today"),
@@ -373,9 +425,28 @@ mod tests {
             ("a b c", "a b c d a b c"),
             ("a b c one two three four", "a b c next"),
             ("a b c", "one two three four a b c"),
+            // Conflicts inside the overlap.
+            (
+                "Check the staging server now.",
+                "do not check the staging server now please.",
+            ),
+            ("Please set the limit to 15.", "set the limit to 50 today."),
+            ("Please set the limit to 1", "set the limit to 15 today."),
+            ("do not open the page", "now open the page today"),
+            ("open the page and stop", "open the page today"),
+            ("open the page today", "open the page"),
         ] {
-            assert!(splice(a, b).is_none(), "{a} | {b}");
+            assert!(splice(a, b, true).is_none(), "{a} | {b}");
         }
+        // After a pause the left ending is complete, so a difference counts.
+        assert!(
+            splice(
+                "that sends the email.",
+                "that sends the report today",
+                false
+            )
+            .is_none()
+        );
     }
 
     #[test]
